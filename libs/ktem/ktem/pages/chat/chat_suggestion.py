@@ -20,13 +20,12 @@ class ChatSuggestion(BasePage):
 
     def on_building_ui(self):
         self.chat_samples = [[each] for each in self.CHAT_SAMPLES]
-        with gr.Accordion(
-            label="问题建议",
+        with gr.Group(
             visible=getattr(flowsettings, "KH_FEATURE_CHAT_SUGGESTION", False),
+            elem_id="chat-suggestion-panel",
         ) as self.accordion:
-            self.default_example = gr.State(
-                value=self.chat_samples,
-            )
+            self.default_example = gr.State(value=self.chat_samples)
+            gr.Markdown("**问题建议**", elem_id="chat-suggestion-heading")
             self.examples = gr.DataFrame(
                 value=self.chat_samples,
                 headers=["点击问题以继续提问"],

@@ -21,6 +21,7 @@ from theflow.settings import settings as flowsettings
 
 from ...utils.commands import WEB_SEARCH_COMMAND
 from ...utils.rate_limit import check_rate_limit
+from .access import list_accessible_sources, source_visibility
 from .utils import download_arxiv_pdf, is_arxiv_url
 
 KH_DEMO_MODE = getattr(flowsettings, "KH_DEMO_MODE", False)
@@ -1832,18 +1833,9 @@ class FileSelector(BasePage):
         elif mode == "select":
             return selected
 
-        file_ids = []
-        with Session(engine) as session:
-            statement = select(self._index._resources["Source"].id)
-            if self._index.config.get("private", False):
-                statement = statement.where(
-                    self._index._resources["Source"].user == user_id
-                )
-            results = session.execute(statement).all()
-            for (id,) in results:
-                file_ids.append(id)
-
-        return file_ids
+        return [
+            source.id for source in list_accessible_sources(self._index, user_id)
+        ]
 
     def load_files(self, selected_files, user_id):
         options: list = []
@@ -1852,22 +1844,21 @@ class FileSelector(BasePage):
             # not signed in
             return gr.update(value=selected_files, choices=options), options
 
+        sources = list_accessible_sources(self._index, user_id)
+        if KH_DEMO_MODE:
+            sources = sources[:MAX_FILE_COUNT]
+        for source in sources:
+            available_ids.append(source.id)
+            label = source.name
+            if (
+                self._index.config.get("private", False)
+                and source.user != user_id
+                and source_visibility(source) == "public"
+            ):
+                label = f"[公开] {label}"
+            options.append((label, source.id))
+
         with Session(engine) as session:
-            # get file list from Source table
-            statement = select(self._index._resources["Source"])
-            if self._index.config.get("private", False):
-                statement = statement.where(
-                    self._index._resources["Source"].user == user_id
-                )
-
-            if KH_DEMO_MODE:
-                # limit query by MAX_FILE_COUNT
-                statement = statement.limit(MAX_FILE_COUNT)
-
-            results = session.execute(statement).all()
-            for result in results:
-                available_ids.append(result[0].id)
-                options.append((result[0].name, result[0].id))
 
             # get group list from FileGroup table
             FileGroup = self._index._resources["FileGroup"]

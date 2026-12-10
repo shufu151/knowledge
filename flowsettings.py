@@ -33,7 +33,7 @@ KH_OLLAMA_URL = config("KH_OLLAMA_URL", default="http://localhost:11434/v1/")
 
 # App can be ran from anywhere and it's not trivial to decide where to store app data.
 # So let's use the same directory as the flowsetting.py file.
-KH_APP_DATA_DIR = this_dir / "ktem_app_data"
+KH_APP_DATA_DIR = Path(os.environ.get("KH_APP_DATA_PATH", this_dir / "ktem_app_data"))
 KH_APP_DATA_EXISTS = KH_APP_DATA_DIR.exists()
 KH_APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -83,8 +83,14 @@ KH_FEATURE_USER_MANAGEMENT_PASSWORD = str(
     config("KH_FEATURE_USER_MANAGEMENT_PASSWORD", default="admin")
 )
 KH_ENABLE_ALEMBIC = False
-KH_DATABASE = f"sqlite:///{KH_USER_DATA_DIR / 'sql.db'}"
-KH_FILESTORAGE_PATH = str(KH_USER_DATA_DIR / "files")
+KH_DATABASE = config(
+    "KH_DATABASE_URL",
+    default=f"sqlite:///{KH_USER_DATA_DIR / 'sql.db'}",
+)
+KH_FILESTORAGE_PATH = config(
+    "KH_FILESTORAGE_PATH",
+    default=str(KH_USER_DATA_DIR / "files"),
+)
 KH_WEB_SEARCH_BACKEND = (
     "kotaemon.indices.retrievers.tavily_web_search.WebSearch"
     # "kotaemon.indices.retrievers.jina_web_search.WebSearch"
@@ -94,14 +100,14 @@ KH_DOCSTORE = {
     # "__type__": "kotaemon.storages.ElasticsearchDocumentStore",
     # "__type__": "kotaemon.storages.SimpleFileDocumentStore",
     "__type__": "kotaemon.storages.LanceDBDocumentStore",
-    "path": str(KH_USER_DATA_DIR / "docstore"),
+    "path": config("KH_DOCSTORE_PATH", default=str(KH_USER_DATA_DIR / "docstore")),
 }
 KH_VECTORSTORE = {
     # "__type__": "kotaemon.storages.LanceDBVectorStore",
     "__type__": "kotaemon.storages.ChromaVectorStore",
     # "__type__": "kotaemon.storages.MilvusVectorStore",
     # "__type__": "kotaemon.storages.QdrantVectorStore",
-    "path": str(KH_USER_DATA_DIR / "vectorstore"),
+    "path": config("KH_VECTORSTORE_PATH", default=str(KH_USER_DATA_DIR / "vectorstore")),
 }
 KH_LLMS = {}
 KH_EMBEDDINGS = {}

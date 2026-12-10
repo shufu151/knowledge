@@ -1,4 +1,11 @@
 import os
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+for package_root in (PROJECT_ROOT / "libs" / "ktem", PROJECT_ROOT / "libs" / "kotaemon"):
+    if str(package_root) not in sys.path:
+        sys.path.insert(0, str(package_root))
 
 from theflow.settings import settings as flowsettings
 
@@ -20,7 +27,7 @@ demo.queue().launch(
     inbrowser=True,
     allowed_paths=[
         "libs/ktem/ktem/assets",
-        str(flowsettings.KH_APP_DATA_DIR.parent / "kangshang-logo.svg"),
+        app._favicon,
         GRADIO_TEMP_DIR,
     ],
     share=KH_GRADIO_SHARE,

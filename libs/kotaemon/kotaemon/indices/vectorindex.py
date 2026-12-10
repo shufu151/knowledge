@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from pathlib import Path
@@ -16,6 +17,37 @@ from .rankings import BaseReranking, LLMReranking
 
 VECTOR_STORE_FNAME = "vectorstore"
 DOC_STORE_FNAME = "docstore"
+logger = logging.getLogger(__name__)
+
+
+def _fuse_hybrid_results(
+    vector_documents: list[RetrievedDocument],
+    text_documents: list[RetrievedDocument],
+) -> list[RetrievedDocument]:
+    """Combine semantic and lexical rankings without favoring either source."""
+    fused: dict[str, tuple[RetrievedDocument, float]] = {}
+    for ranked_documents in (vector_documents, text_documents):
+        for rank, document in enumerate(ranked_documents, start=1):
+            contribution = 1.0 / (60 + rank)
+            if document.doc_id in fused:
+                existing_document, existing_score = fused[document.doc_id]
+                fused[document.doc_id] = (
+                    existing_document,
+                    existing_score + contribution,
+                )
+            else:
+                fused[document.doc_id] = (
+                    RetrievedDocument(**document.to_dict()),
+                    contribution,
+                )
+
+    result = []
+    for document, fused_score in sorted(
+        fused.values(), key=lambda item: item[1], reverse=True
+    ):
+        document.score = min(1.0, fused_score / (2.0 / 61.0))
+        result.append(document)
+    return result
 
 
 class VectorIndexing(BaseIndexing):
@@ -189,6 +221,7 @@ class VectorRetrieval(BaseRetrieval):
             vs_docs: list[RetrievedDocument] = []
             vs_ids: list[str] = []
             vs_scores: list[float] = []
+            query_errors: list[Exception] = []
 
             def query_vectorstore():
                 nonlocal vs_docs
@@ -196,11 +229,15 @@ class VectorRetrieval(BaseRetrieval):
                 nonlocal vs_ids
 
                 assert self.doc_store is not None
-                _, vs_scores, vs_ids = self.vector_store.query(
-                    embedding=emb, top_k=top_k_first_round, doc_ids=scope, **kwargs
-                )
-                if vs_ids:
-                    vs_docs = self.doc_store.get(vs_ids)
+                try:
+                    _, vs_scores, vs_ids = self.vector_store.query(
+                        embedding=emb, top_k=top_k_first_round, doc_ids=scope, **kwargs
+                    )
+                    if vs_ids:
+                        vs_docs = self.doc_store.get(vs_ids)
+                except Exception as error:
+                    query_errors.append(error)
+                    logger.warning("Semantic vector retrieval failed", exc_info=True)
 
             # full-text search section
             ds_docs: list[RetrievedDocument] = []
@@ -210,10 +247,14 @@ class VectorRetrieval(BaseRetrieval):
 
                 assert self.doc_store is not None
                 query = text.text if isinstance(text, Document) else text
-                if scope:
-                    ds_docs = self.doc_store.query(
-                        query, top_k=top_k_first_round, doc_ids=scope
-                    )
+                try:
+                    if scope:
+                        ds_docs = self.doc_store.query(
+                            query, top_k=top_k_first_round, doc_ids=scope
+                        )
+                except Exception as error:
+                    query_errors.append(error)
+                    logger.warning("Full-text retrieval failed", exc_info=True)
 
             vs_query_thread = threading.Thread(target=query_vectorstore)
             ds_query_thread = threading.Thread(target=query_docstore)
@@ -224,15 +265,14 @@ class VectorRetrieval(BaseRetrieval):
             vs_query_thread.join()
             ds_query_thread.join()
 
-            result = [
-                RetrievedDocument(**doc.to_dict(), score=-1.0)
-                for doc in ds_docs
-                if doc not in vs_ids
-            ]
-            result += [
-                RetrievedDocument(**doc.to_dict(), score=score)
-                for doc, score in zip(vs_docs, vs_scores)
-            ]
+            if query_errors and not vs_docs and not ds_docs:
+                raise RuntimeError(
+                    "Hybrid retrieval failed in both vector and full-text search"
+                ) from query_errors[0]
+
+            # Reciprocal-rank fusion balances semantic vector results with
+            # lexical full-text results so either channel can surface matches.
+            result = _fuse_hybrid_results(vs_docs, ds_docs)
             print(f"Got {len(vs_docs)} from vectorstore")
             print(f"Got {len(ds_docs)} from docstore")
 
@@ -248,9 +288,7 @@ class VectorRetrieval(BaseRetrieval):
         print(f"Got raw {len(result)} retrieved documents")
 
         # add page thumbnails to the result if exists
-        thumbnail_doc_ids: set[str] = set()
-        # we should copy the text from retrieved text chunk
-        # to the thumbnail to get relevant LLM score correctly
+        # Keep the highest-ranked chunk for each page image and retain all text.
         text_thumbnail_docs: dict[str, RetrievedDocument] = {}
 
         non_thumbnail_docs = []
@@ -261,17 +299,12 @@ class VectorRetrieval(BaseRetrieval):
                 doc.metadata["type"] = "image"
                 raw_thumbnail_docs.append(doc)
                 continue
-            if (
-                "thumbnail_doc_id" in doc.metadata
-                and len(thumbnail_doc_ids) < thumbnail_count
-            ):
-                thumbnail_id = doc.metadata["thumbnail_doc_id"]
-                thumbnail_doc_ids.add(thumbnail_id)
-                text_thumbnail_docs[thumbnail_id] = doc
-            else:
-                non_thumbnail_docs.append(doc)
+            thumbnail_id = doc.metadata.get("thumbnail_doc_id")
+            if thumbnail_id and len(text_thumbnail_docs) < thumbnail_count:
+                text_thumbnail_docs.setdefault(thumbnail_id, doc)
+            non_thumbnail_docs.append(doc)
 
-        linked_thumbnail_docs = self.doc_store.get(list(thumbnail_doc_ids))
+        linked_thumbnail_docs = self.doc_store.get(list(text_thumbnail_docs))
         print(
             "thumbnail docs",
             len(linked_thumbnail_docs),
@@ -285,14 +318,14 @@ class VectorRetrieval(BaseRetrieval):
         for thumbnail_doc in linked_thumbnail_docs:
             text_doc = text_thumbnail_docs[thumbnail_doc.doc_id]
             doc_dict = thumbnail_doc.to_dict()
-            doc_dict["_id"] = text_doc.doc_id
             doc_dict["content"] = text_doc.content
             doc_dict["metadata"]["type"] = "image"
             for key in text_doc.metadata:
                 if key not in doc_dict["metadata"]:
                     doc_dict["metadata"][key] = text_doc.metadata[key]
-
-            additional_docs.append(RetrievedDocument(**doc_dict, score=text_doc.score))
+            additional_docs.append(
+                RetrievedDocument(**doc_dict, score=text_doc.score)
+            )
 
         result = additional_docs + non_thumbnail_docs
 

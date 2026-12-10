@@ -1,3 +1,4 @@
+import base64
 import os
 from pathlib import Path
 from typing import Optional
@@ -61,7 +62,7 @@ class BaseApp:
         with (dir_assets / "js" / "svg-pan-zoom.min.js").open() as fi:
             self._svg_js = fi.read()
 
-        self._favicon = str(Path(settings.KH_APP_DATA_DIR).parent / "kangshang-logo.svg")
+        self._favicon = str(Path(settings.KH_APP_DATA_DIR).parent / "kangshang-logo2.png")
 
         self.default_settings = SettingGroup(
             application=BaseSettingGroup(settings=settings.SETTINGS_APP),
@@ -173,6 +174,11 @@ class BaseApp:
         """Called when the app is created"""
 
     def make(self):
+        favicon_path = Path(self._favicon)
+        favicon_svg_path = favicon_path.with_suffix(".svg")
+        favicon_svg = base64.b64encode(favicon_svg_path.read_bytes()).decode("ascii")
+        favicon_version = favicon_path.stat().st_mtime_ns
+
         markmap_js = """
         <script>
             window.markmap = {
@@ -184,6 +190,10 @@ class BaseApp:
         </script>
         """
         external_js = (
+            "<link rel='icon' type='image/png' "
+            f"href='/favicon.ico?v={favicon_version}'>"
+            "<link rel='icon' type='image/svg+xml' "
+            f"href='data:image/svg+xml;base64,{favicon_svg}'>"
             "<script type='module' "
             "src='https://cdn.skypack.dev/pdfjs-viewer-element'>"
             "</script>"

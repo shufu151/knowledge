@@ -153,6 +153,19 @@ class FullQAPipeline(BaseReasoning):
             Document(
                 channel="info",
                 content=Render.collapsible_with_header(doc, open_collapsible=True),
+                metadata={
+                    "evidence_type": "retrieved",
+                    "retrieval_evidence": {
+                        "source": doc.metadata.get("file_name", "未知来源"),
+                        "file_id": doc.metadata.get("file_id"),
+                        "page": doc.metadata.get("page_label"),
+                        "excerpt": doc.text or "",
+                        "score": doc.metadata.get(
+                            "reranking_score",
+                            doc.metadata.get("llm_trulens_score", doc.score),
+                        ),
+                    },
+                },
             )
             for doc in docs
         ] + [

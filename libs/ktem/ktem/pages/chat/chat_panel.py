@@ -10,11 +10,7 @@ KH_DEMO_MODE = getattr(flowsettings, "KH_DEMO_MODE", False)
 KH_SSO_ENABLED = getattr(flowsettings, "KH_SSO_ENABLED", False)
 
 if not KH_DEMO_MODE:
-    PLACEHOLDER_TEXT = (
-        "上传文件建立索引后即可开始提问。\n"
-        "使用输入框左侧的“+”添加本地文件。\n"
-        "模型和思考复杂度可在输入框上方选择。"
-    )
+    PLACEHOLDER_TEXT = "请在此输入问题"
 else:
     PLACEHOLDER_TEXT = (
         "欢迎使用康尚知识问答助手。\n"
@@ -67,68 +63,68 @@ class ChatPanel(BasePage):
         ]
 
         with gr.Group(elem_id="chat-composer-shell"):
-            with gr.Row(elem_id="chat-composer"):
+            self.text_input = gr.Textbox(
+                interactive=True,
+                lines=2,
+                max_lines=8,
+                min_width=0,
+                placeholder="输入你的问题",
+                container=False,
+                show_label=False,
+                elem_id="chat-input",
+            )
+            with gr.Row(elem_id="chat-composer-actions"):
                 self.upload_button = gr.Button(
                     "+",
                     elem_id="chat-upload-button",
                     elem_classes=["flat-button"],
                     scale=0,
-                    min_width=40,
-                )
-                self.quick_file_upload = File(
-                    file_types=list(KH_DEFAULT_FILE_EXTRACTORS),
-                    file_count="multiple",
-                    show_label=False,
-                    elem_id="quick-file-picker",
-                    elem_classes=["chat-file-picker"],
-                )
-                self.text_input = gr.Textbox(
-                    interactive=True,
-                    lines=2,
-                    max_lines=8,
-                    scale=1,
                     min_width=0,
-                    placeholder="输入问题，或添加文件后提问",
-                    container=False,
-                    show_label=False,
-                    elem_id="chat-input",
                 )
                 with gr.Column(
                     scale=0,
-                    min_width=86,
-                    elem_classes=["chat-picker-column"],
+                    min_width=0,
+                    elem_classes=["chat-model-picker-column"],
+                    visible=not KH_DEMO_MODE and not KH_SSO_ENABLED,
+                ):
+                    self.model_type = gr.Dropdown(
+                        choices=model_choices,
+                        value=model_value,
+                        label="模型",
+                        container=False,
+                        elem_id="chat-model-picker",
+                    )
+                with gr.Column(
+                    scale=0,
+                    min_width=0,
+                    elem_classes=["chat-thinking-picker-column"],
                 ):
                     self.reasoning_type = gr.Dropdown(
                         choices=reasoning_choices,
                         value="simple",
                         label="思考",
                         container=False,
+                        filterable=False,
                         elem_id="chat-thinking-picker",
-                    )
-                with gr.Column(
-                    scale=0,
-                    min_width=132,
-                    elem_classes=["chat-picker-column", "chat-model-picker-column"],
-                ):
-                    self.model_type = gr.Dropdown(
-                        choices=model_choices,
-                        value=model_value,
-                        label="◈",
-                        container=False,
-                        elem_id="chat-model-picker",
-                        visible=not KH_DEMO_MODE and not KH_SSO_ENABLED,
                     )
                 self.send_button = gr.Button(
                     "发送",
                     elem_id="chat-send-button",
                     elem_classes=["flat-button"],
                     scale=0,
-                    min_width=66,
+                    min_width=0,
                 )
 
             self.quick_file_upload_status = gr.Markdown(
-                elem_id="quick-upload-status", elem_classes=["chat-status"]
+                visible=False, elem_id="quick-upload-status"
             )
+        self.quick_file_upload = File(
+            file_types=list(KH_DEFAULT_FILE_EXTRACTORS),
+            file_count="multiple",
+            show_label=False,
+            elem_id="quick-file-picker",
+            elem_classes=["chat-file-picker"],
+        )
         self.upload_button.click(
             fn=None,
             js="""
@@ -140,6 +136,7 @@ class ChatPanel(BasePage):
             }
             """,
         )
+
     def build_side_panel(self):
         """Build retrieval evidence and optional answer controls in the right rail."""
         language_setting = self._app.default_settings.reasoning.settings["lang"]
@@ -147,22 +144,24 @@ class ChatPanel(BasePage):
             "highlight_citation"
         ]
 
-        with gr.Accordion("更多选项", open=False, elem_id="chat-advanced-options") as self.chat_settings:
-            with gr.Row(elem_id="chat-advanced-row"):
+        with gr.Accordion(
+            "更多选项", open=False, elem_id="chat-advanced-options"
+        ) as self.chat_settings:
+            with gr.Column(min_width=0, elem_id="chat-answer-options"):
                 self.language = gr.Dropdown(
                     choices=language_setting.choices,
                     value=language_setting.value,
-                    label="回答语言",
-                    container=False,
-                    scale=1,
+                    label="模型回答语言",
+                    info="选择接下来的回答使用中文还是英文。",
+                    filterable=False,
                 )
                 self.citation = gr.Dropdown(
                     choices=citation_setting.choices,
                     value=citation_setting.value,
                     label="引用样式",
-                    container=False,
+                    info="控制回答中资料出处的显示方式。",
                     interactive=True,
-                    scale=1,
+                    filterable=False,
                 )
                 default_mindmap = not config(
                     "USE_LOW_LLM_REQUESTS", default=False, cast=bool
@@ -175,7 +174,9 @@ class ChatPanel(BasePage):
                     elem_id="use-mindmap-checkbox",
                 )
 
-        with gr.Accordion("检索依据", open=False, elem_id="chat-evidence") as self.info_column:
+        with gr.Accordion(
+            "检索依据", open=False, elem_id="chat-evidence"
+        ) as self.info_column:
             self.modal = gr.HTML("<div id='pdf-modal'></div>")
             self.plot_panel = gr.Plot(visible=False)
             self.info_panel = gr.HTML(elem_id="html-info-panel")

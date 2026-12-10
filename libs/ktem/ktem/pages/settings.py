@@ -464,7 +464,7 @@ class SettingsPage(BasePage):
             from ktem.llms.manager import llms
 
             if llms._default:
-                llm_choices = [(f"{llms._default} ?默认?", "")]
+                llm_choices = [(f"{llms._default}（默认）", "")]
             else:
                 llm_choices = [("(随机)", "")]
             llm_choices += [
@@ -477,7 +477,7 @@ class SettingsPage(BasePage):
             from ktem.embeddings.manager import embedding_models_manager
 
             if embedding_models_manager._default:
-                emb_choices = [(f"{embedding_models_manager._default} ?默认?", "")]
+                emb_choices = [(f"{embedding_models_manager._default}（默认）", "")]
             else:
                 emb_choices = [("(随机)", "")]
             emb_choices += [

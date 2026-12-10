@@ -32,10 +32,11 @@ class LoginPage(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        gr.Markdown(f"# 欢迎使用 {self._app.app_name}")
-        self.usn = gr.Textbox(label="用户名", visible=False)
-        self.pwd = gr.Textbox(label="密码", type="password", visible=False)
-        self.btn_login = gr.Button("登录", visible=False)
+        with gr.Column(elem_id="login-form"):
+            gr.Markdown(f"# 欢迎使用 {self._app.app_name}")
+            self.usn = gr.Textbox(label="用户名", visible=False)
+            self.pwd = gr.Textbox(label="密码", type="password", visible=False)
+            self.btn_login = gr.Button("登录", visible=False)
 
     def on_register_events(self):
         onSignIn = gr.on(

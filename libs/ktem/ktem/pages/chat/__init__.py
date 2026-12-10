@@ -35,7 +35,6 @@ from ...utils.commands import WEB_SEARCH_COMMAND
 from ...utils.hf_papers import get_recommended_papers
 from ...utils.rate_limit import check_rate_limit
 from .chat_panel import ChatPanel
-from .chat_suggestion import ChatSuggestion
 from .common import STATE
 from .control import ConversationControl
 from .demo_hint import HintPage
@@ -223,7 +222,7 @@ class ChatPage(BasePage):
             self.state_plot_panel = gr.State(None)
             self.first_selector_choices = gr.State(None)
 
-            with gr.Column(scale=1, elem_id="conv-settings-panel") as self.conv_column:
+            with gr.Column(min_width=0, elem_id="conv-settings-panel") as self.conv_column:
                 self.chat_control = ConversationControl(self._app)
 
             index_uis = []
@@ -235,7 +234,7 @@ class ChatPage(BasePage):
                 index_ui.unrender()
                 index_uis.append((index_id, index, index_ui))
 
-            with gr.Column(scale=6, elem_id="chat-area"):
+            with gr.Column(min_width=0, elem_id="chat-area"):
                 self.sidebar_toggle = gr.Button(
                     "☰", elem_id="chat-sidebar-toggle", elem_classes=["flat-button"]
                 )
@@ -255,14 +254,15 @@ class ChatPage(BasePage):
                     show_label=False,
                     elem_id="quick-url-demo",
                 )
-                self.chat_suggestion = ChatSuggestion(self._app)
+                self.chat_suggestion = self.chat_control.chat_suggestion
 
                 if KH_DEMO_MODE:
                     with gr.Accordion(label="相关论文", open=False):
                         self.related_papers = gr.Markdown(elem_id="related-papers")
                     self.hint_page = HintPage(self._app)
 
-            with gr.Column(scale=2, elem_id="chat-right-panel"):
+            with gr.Column(min_width=0, elem_id="chat-right-panel"):
+                gr.Markdown("### 检索与回答", elem_id="chat-right-heading")
                 if index_uis:
                     with gr.Accordion("检索范围", open=False, elem_id="index-selectors"):
                         for index_id, index, index_ui in index_uis:
@@ -412,7 +412,7 @@ class ChatPage(BasePage):
 
         file_upload_event = (
             self.chat_panel.quick_file_upload.upload(
-                fn=lambda: gr.update(value="正在建立文件索引，请稍候……"),
+                fn=lambda: gr.update(value="正在建立文件索引，请稍候……", visible=True),
                 outputs=self.chat_panel.quick_file_upload_status,
                 show_progress="hidden",
             )
@@ -435,7 +435,7 @@ class ChatPage(BasePage):
                 gr.update(value=None),
                 gr.update(value="select"),
                 gr.update(value=ids),
-                gr.update(value="索引完成，已选择新文件，可以提问。"),
+                gr.update(value="索引完成，已选择新文件，可以提问。", visible=True),
             ],
             inputs=[self.quick_upload_state],
             outputs=[
@@ -923,7 +923,8 @@ class ChatPage(BasePage):
                 session.commit()
 
                 gr.Info(
-                    f"对话“{name}”已设置为{'公开' if is_public else '私有'}。"
+                    f"对话“{name}”已设置为{'公开' if is_public else '私有'}。",
+                    duration=2,
                 )
 
     def on_subscribe_public_events(self):
@@ -1046,7 +1047,7 @@ class ChatPage(BasePage):
     def reasoning_changed(self, reasoning_type):
         if reasoning_type != DEFAULT_SETTING:
             # override app settings state (temporary)
-            gr.Info("推理方式已切换为“{}”。".format(reasoning_type))
+            gr.Info("推理方式已切换为“{}”。".format(reasoning_type), duration=2)
         return reasoning_type
 
     def message_selected(self, retrieval_history, plot_history, msg: gr.SelectData):

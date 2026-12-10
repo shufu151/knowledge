@@ -50,7 +50,7 @@ class ConversationControl(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        with gr.Row():
+        with gr.Row(elem_id="chat-history-heading"):
             gr.Markdown("## 对话历史")
             self.btn_toggle_dark_mode = gr.Button(
                 value="",
@@ -82,28 +82,30 @@ class ConversationControl(BasePage):
             elem_id="conversation-dropdown",
         )
 
-        with gr.Row() as self._new_delete:
+        with gr.Row(elem_id="conversation-actions") as self._new_delete:
             if not KH_DEMO_MODE:
                 self.btn_conversation_rn = gr.Button(
                     value="",
                     icon=f"{ASSETS_DIR}/rename.svg",
-                    min_width=2,
-                    scale=1,
+                    min_width=36,
+                    scale=0,
                     size="sm",
                     elem_classes=["no-background", "body-text-color"],
+                    elem_id="chat-rename-button",
                 )
                 self.btn_del = gr.Button(
                     value="",
                     icon=f"{ASSETS_DIR}/delete.svg",
-                    min_width=2,
-                    scale=1,
+                    min_width=36,
+                    scale=0,
                     size="sm",
                     elem_classes=["no-background", "body-text-color"],
+                    elem_id="chat-delete-button",
                 )
                 self.btn_new = gr.Button(
                     value="＋ 新建对话",
-                    min_width=130,
-                    scale=4,
+                    min_width=0,
+                    scale=1,
                     size="sm",
                     variant="secondary",
                     elem_id="new-conv-button",
@@ -121,12 +123,13 @@ class ConversationControl(BasePage):
 
         with gr.Accordion("对话选项", open=False, elem_id="conversation-options"):
             self.cb_suggest_chat = gr.Checkbox(
-                value=False,
+                value=getattr(flowsettings, "KH_FEATURE_CHAT_SUGGESTION", False),
                 label="问题建议",
                 elem_id="suggest-chat-checkbox",
                 container=False,
                 visible=not KH_DEMO_MODE,
             )
+            self.chat_suggestion = ChatSuggestion(self._app)
             self.cb_is_public = gr.Checkbox(
                 value=False,
                 label="分享此对话",

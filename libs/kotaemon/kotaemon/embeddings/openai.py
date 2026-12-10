@@ -17,6 +17,8 @@ from kotaemon.base import Param
 
 from .base import BaseEmbeddings, Document, DocumentWithEmbedding
 
+MAX_EMBEDDING_BATCH_SIZE = 20
+
 
 def split_text_by_chunk_size(text: str, chunk_size: int) -> list[list[int] | str]:
     """Split the text into chunks of a given size
@@ -108,8 +110,11 @@ class BaseOpenAIEmbeddings(BaseEmbeddings):
                 splitted_indices[idx] = (len(input_), len(input_) + 1)
                 input_.append(text.text)
 
-        resp = self.openai_response(client, input=input_, **kwargs).dict()
-        output_ = list(sorted(resp["data"], key=lambda x: x["index"]))
+        output_ = []
+        for start in range(0, len(input_), MAX_EMBEDDING_BATCH_SIZE):
+            batch = input_[start : start + MAX_EMBEDDING_BATCH_SIZE]
+            resp = self.openai_response(client, input=batch, **kwargs).dict()
+            output_.extend(sorted(resp["data"], key=lambda x: x["index"]))
 
         output = []
         for idx, doc in enumerate(input_doc):
@@ -136,12 +141,14 @@ class BaseOpenAIEmbeddings(BaseEmbeddings):
     ) -> list[DocumentWithEmbedding]:
         input_ = self.prepare_input(text)
         client = self.prepare_client(async_version=True)
-        resp = await self.openai_response(
-            client, input=[_.text if _.text else " " for _ in input_], **kwargs
-        ).dict()
-        output_ = sorted(resp["data"], key=lambda x: x["index"])
+        input_texts = [_.text if _.text else " " for _ in input_]
+        output_ = []
+        for start in range(0, len(input_texts), MAX_EMBEDDING_BATCH_SIZE):
+            batch = input_texts[start : start + MAX_EMBEDDING_BATCH_SIZE]
+            resp = await self.openai_response(client, input=batch, **kwargs)
+            output_.extend(sorted(resp.data, key=lambda x: x.index))
         return [
-            DocumentWithEmbedding(embedding=o["embedding"], content=i)
+            DocumentWithEmbedding(embedding=o.embedding, content=i)
             for i, o in zip(input_, output_)
         ]
 

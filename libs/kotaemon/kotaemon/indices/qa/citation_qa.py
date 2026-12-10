@@ -358,6 +358,26 @@ class AnswerWithContextPipeline(BaseComponent):
 
             text += cur_doc.text[ss[-1]["end"] :]
             # add to display list
+            excerpt = cur_doc.text or ""
+            first_match = ss[0]
+            excerpt_start = max(0, first_match["start"] - 240)
+            excerpt_end = min(len(excerpt), first_match["end"] + 360)
+            evidence_excerpt = excerpt[excerpt_start:excerpt_end]
+            score = cur_doc.metadata.get(
+                "reranking_score",
+                cur_doc.metadata.get("llm_trulens_score", cur_doc.score),
+            )
+            if isinstance(score, (int, float)) and score < 0:
+                score = None
+            retrieval_evidence = {
+                "source": cur_doc.metadata.get("file_name", "未知来源"),
+                "file_id": cur_doc.metadata.get("file_id"),
+                "page": cur_doc.metadata.get("page_label"),
+                "excerpt": evidence_excerpt,
+                "highlight_start": first_match["start"] - excerpt_start,
+                "highlight_end": first_match["end"] - excerpt_start,
+                "score": score,
+            }
             with_citation.append(
                 Document(
                     channel="info",
@@ -367,6 +387,10 @@ class AnswerWithContextPipeline(BaseComponent):
                         highlight_text=highlight_text,
                         open_collapsible=True,
                     ),
+                    metadata={
+                        "evidence_type": "citation",
+                        "retrieval_evidence": retrieval_evidence,
+                    },
                 )
             )
 
