@@ -3,6 +3,7 @@ import time
 import uuid
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Optional
 
 import requests
@@ -18,6 +19,21 @@ class MinerUReader(BaseReader):
     def load_data(
         self, file: Path, extra_info: Optional[dict] = None, **kwargs
     ) -> list[Document]:
+        file = Path(file)
+        if file.suffix.lower() in {".tif", ".tiff"}:
+            from PIL import Image, ImageSequence
+
+            documents = []
+            with Image.open(file) as image, TemporaryDirectory() as directory:
+                for page, frame in enumerate(ImageSequence.Iterator(image), start=1):
+                    converted = Path(directory) / f"{file.stem}-{page}.png"
+                    frame.convert("RGB").save(converted)
+                    metadata = {**(extra_info or {}), "page_label": page}
+                    for document in self.load_data(converted, extra_info=metadata):
+                        document.metadata["file_name"] = file.name
+                        documents.append(document)
+            return documents
+
         token = config("MINERU_TOKEN", default="")
         if not token:
             raise ValueError("请先在 .env 中配置 MINERU_TOKEN")

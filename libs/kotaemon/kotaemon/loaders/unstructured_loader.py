@@ -66,10 +66,16 @@ class UnstructuredReader(BaseReader):
                 api_url=self.server_url + "/general/v0/general",
             )
         else:
-            """Parse file locally"""
-            from unstructured.partition.auto import partition
+            suffix = Path(file).suffix.lower()
+            if suffix == ".csv":
+                from csv import reader
 
-            elements = partition(filename=file_path_str)
+                with Path(file).open(encoding="utf-8-sig", newline="") as stream:
+                    elements = [" | ".join(row) for row in reader(stream) if any(row)]
+            else:
+                from unstructured.partition.auto import partition
+
+                elements = partition(filename=file_path_str)
 
         """ Process elements """
         docs = []
@@ -96,7 +102,7 @@ class UnstructuredReader(BaseReader):
                     metadata.update(extra_info)
 
                 metadata["file_name"] = file_name
-                docs.append(Document(text=node.text, metadata=metadata))
+                docs.append(Document(text=getattr(node, "text", str(node)), metadata=metadata))
 
         else:
             text_chunks = [" ".join(str(el).split()) for el in elements]

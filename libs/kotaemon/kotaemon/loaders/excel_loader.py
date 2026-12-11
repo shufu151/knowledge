@@ -4,6 +4,9 @@ Pandas parser for .xlsx files.
 
 """
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 from typing import Any, List, Optional, Union
 
 from llama_index.core.readers.base import BaseReader
@@ -102,6 +105,58 @@ class PandasExcelReader(BaseReader):
         ]
 
         return output
+
+
+class LegacyExcelReader(BaseReader):
+    """Convert legacy .xls workbooks with LibreOffice before reading them."""
+
+    def load_data(
+        self, file: Path, extra_info: Optional[dict] = None, **kwargs
+    ) -> List[Document]:
+        executable = shutil.which("soffice")
+        if executable is None:
+            raise RuntimeError(
+                "读取 .xls 文件需要在服务端安装 LibreOffice，并将 soffice 加入 PATH。"
+            )
+
+        source = Path(file).resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            converted = Path(directory) / f"{source.stem}.xlsx"
+            result = subprocess.run(
+                [
+                    executable,
+                    "--headless",
+                    "--convert-to",
+                    "xlsx:Calc MS Excel 2007 XML",
+                    "--outdir",
+                    directory,
+                    str(source),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
+            )
+            if result.returncode or not converted.is_file():
+                detail = (result.stderr or result.stdout).strip()
+                raise RuntimeError(
+                    f"LibreOffice 无法转换 .xls 文件。{detail[:500]}"
+                )
+
+            documents = PandasExcelReader().load_data(
+                converted,
+                extra_info={
+                    **(extra_info or {}),
+                    "file_name": source.name,
+                    "file_path": str(source),
+                },
+            )
+            content = "\n".join(document.text for document in documents)
+            if not content.strip() or content.count("\ufffd") > 8:
+                raise ValueError(
+                    "转换后的 XLS 没有可用文本或包含大量乱码。请用授权软件打开后另存为 XLSX。"
+                )
+        return documents
 
 
 class ExcelReader(BaseReader):

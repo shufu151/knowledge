@@ -1,5 +1,6 @@
 import unicodedata
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import List, Optional
 
 import pandas as pd
@@ -101,3 +102,37 @@ class DocxReader(BaseReader):
         )
 
         return documents
+
+
+class LegacyDocReader(DocxReader):
+    """Convert legacy Word files before extracting paragraphs and tables."""
+
+    def load_data(
+        self, file_path: Path, extra_info: Optional[dict] = None, **kwargs
+    ) -> List[Document]:
+        from unstructured.partition.common.common import convert_office_doc
+
+        source = Path(file_path).resolve()
+        with TemporaryDirectory() as directory:
+            convert_office_doc(
+                str(source), directory,
+                target_format="docx", target_filter="MS Word 2007 XML",
+            )
+            converted = Path(directory) / f"{source.stem}.docx"
+            if not converted.is_file():
+                raise ValueError("LibreOffice 无法将此 .doc 文件转换为 .docx。")
+            documents = super().load_data(
+                converted,
+                extra_info={
+                    "file_name": source.name,
+                    "file_path": str(source),
+                    **(extra_info or {}),
+                },
+                **kwargs,
+            )
+            content = "\n".join(document.text for document in documents)
+            if not content.strip() or content.count("\ufffd") > 8:
+                raise ValueError(
+                    "转换后的 DOC 没有可用文本或包含大量乱码。请用授权软件打开后另存为 DOCX。"
+                )
+            return documents

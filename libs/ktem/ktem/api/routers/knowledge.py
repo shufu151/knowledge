@@ -42,10 +42,21 @@ def _user_names(user_ids: set[str]) -> dict[str, str]:
     return {user.id: user.username for user in users}
 
 
+def _allowed_suffixes(index) -> list[str]:
+    configured = index.config.get("supported_file_types", "")
+    return list(dict.fromkeys(item.strip().lower() for item in configured.split(",") if item.strip()))
+
+
 @router.get("")
 def list_indexes(user=Depends(current_user)):
     index = primary_file_index(_application())
-    return [{"id": index.id, "name": index.name}] if index else []
+    if index is None:
+        return []
+    return [{
+        "id": index.id,
+        "name": index.name,
+        "supported_file_types": _allowed_suffixes(index),
+    }]
 
 
 @router.get("/{index_id}/files")
@@ -98,7 +109,7 @@ def _run_upload_job(job_id: str, index_id: int, owner_id: str, visibility: str, 
                         if not file_id:
                             Source = index._resources["Source"]
                             with Session(engine) as session:
-                                partial = session.exec(
+                                partial = session.scalars(
                                     select(Source).where(
                                         Source.name == path.name,
                                         Source.user == owner_id,
@@ -155,7 +166,7 @@ def upload_files_batch(
     if len(uploads) > 50:
         raise HTTPException(413, "单次最多上传 50 个文件。")
     index = file_index(_application(), index_id)
-    supported = {item.strip().lower() for item in index.config.get("supported_file_types", "").split(",")}
+    supported = _allowed_suffixes(index)
     max_size = int(index.config.get("max_file_size", 1000)) * 1024 * 1024
     batch_id = uuid.uuid4().hex
     staged_paths = []
@@ -223,8 +234,7 @@ def upload_file(
     index = file_index(application, index_id)
     filename = PureWindowsPath(upload.filename or "").name
     suffix = Path(filename).suffix.lower()
-    supported = index.config.get("supported_file_types", "")
-    allowed_suffixes = {item.strip().lower() for item in supported.split(",")}
+    allowed_suffixes = _allowed_suffixes(index)
     if not suffix or suffix not in allowed_suffixes or any(char in filename for char in ':*?"<>|'):
         raise HTTPException(status_code=415, detail="不支持该文件类型。")
 

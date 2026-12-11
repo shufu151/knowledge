@@ -9,11 +9,16 @@ from theflow.settings import settings as flowsettings
 from kotaemon.base import BaseComponent, Document, Param
 from kotaemon.indices.extractors import BaseDocParser
 from kotaemon.indices.splitters import BaseSplitter, TokenSplitter
+from kotaemon.loaders.docx_loader import LegacyDocReader
+from kotaemon.loaders.excel_loader import LegacyExcelReader
+from kotaemon.loaders.pptx_loader import PptxReader
+from kotaemon.loaders.zip_loader import ZipReader
 from kotaemon.loaders import (
     AdobeReader,
     AzureAIDocumentIntelligenceLoader,
     DirectoryReader,
     DoclingReader,
+    DocxReader,
     HtmlReader,
     MathpixPDFReader,
     MinerUReader,
@@ -54,10 +59,11 @@ paddle_vl_reader = PaddleOCRVLReader(device=paddle_device)
 
 KH_DEFAULT_FILE_EXTRACTORS: dict[str, BaseReader] = {
     ".xlsx": PandasExcelReader(),
-    ".docx": unstructured,
-    ".pptx": unstructured,
-    ".xls": unstructured,
-    ".doc": unstructured,
+    ".docx": DocxReader(),
+    ".pptx": PptxReader(),
+    ".xls": LegacyExcelReader(),
+    ".doc": LegacyDocReader(),
+    ".csv": unstructured,
     ".html": HtmlReader(),
     ".mhtml": MhtmlReader(),
     ".png": image_reader,
@@ -73,6 +79,7 @@ KH_DEFAULT_FILE_EXTRACTORS: dict[str, BaseReader] = {
     ".txt": TxtReader(),
     ".md": TxtReader(),
 }
+KH_DEFAULT_FILE_EXTRACTORS[".zip"] = ZipReader(KH_DEFAULT_FILE_EXTRACTORS)
 
 
 class DocumentIngestor(BaseComponent):

@@ -8,7 +8,7 @@ import smtplib
 import ssl
 
 from decouple import config
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
@@ -89,7 +89,8 @@ def user_payload(user: User) -> dict:
 
 
 @router.get("/me")
-def me(user: User = Depends(current_user)):
+def me(response: Response, user: User = Depends(current_user)):
+    response.headers["Cache-Control"] = "no-store"
     return user_payload(user)
 
 
