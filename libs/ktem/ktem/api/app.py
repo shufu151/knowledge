@@ -11,10 +11,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from theflow.settings import settings as flowsettings
 
 from .middleware import UserContextMiddleware
-from .routers import admin, auth, conversations, knowledge, meta, preferences
+from .routers import admin, auth, conversations, knowledge, meta, preferences, reviews
+from .services.document_review import cleanup_expired_reviews
 
 application = None
 _retention_task = None
+_review_cleanup_task = None
 
 
 def _session_secret() -> str:
@@ -30,19 +32,31 @@ def _session_secret() -> str:
 
 @asynccontextmanager
 async def lifespan(api: FastAPI):
-    global application, _retention_task
+    global application, _retention_task, _review_cleanup_task
     from ktem.main import App
     from .services.retention import retention_worker
 
     application = App()
     api.state.ktem_application = application
     _retention_task = asyncio.create_task(retention_worker(get_application))
+    _review_cleanup_task = asyncio.create_task(_review_cleanup_worker())
     yield
     _retention_task.cancel()
+    _review_cleanup_task.cancel()
     try:
         await _retention_task
     except asyncio.CancelledError:
         pass
+    try:
+        await _review_cleanup_task
+    except asyncio.CancelledError:
+        pass
+
+
+async def _review_cleanup_worker():
+    while True:
+        await asyncio.to_thread(cleanup_expired_reviews)
+        await asyncio.sleep(300)
 
 
 def get_application():
@@ -66,18 +80,19 @@ def create_api_app() -> FastAPI:
     api.include_router(admin.router, prefix="/api/v1")
     api.include_router(meta.router, prefix="/api/v1")
     api.include_router(preferences.router, prefix="/api/v1")
+    api.include_router(reviews.router, prefix="/api/v1")
     api.include_router(conversations.router, prefix="/api/v1")
     api.include_router(knowledge.router, prefix="/api/v1")
 
     frontend_dist = Path(__file__).resolve().parents[4] / "frontend" / "dist"
+    index_file = frontend_dist / "index.html"
     if (frontend_dist / "assets").is_dir():
         api.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="frontend-assets")
 
     @api.get("/", include_in_schema=False)
     def frontend_index():
-        index_file = frontend_dist / "index.html"
         if index_file.is_file():
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
         return {"message": "新版前端尚未构建，请先在 frontend 目录运行 npm run build。"}
 
     @api.get("/{path:path}", include_in_schema=False)
@@ -87,8 +102,7 @@ def create_api_app() -> FastAPI:
         requested = (frontend_dist / path).resolve()
         if frontend_dist.resolve() in requested.parents and requested.is_file():
             return FileResponse(requested)
-        index_file = frontend_dist / "index.html"
-        return FileResponse(index_file) if index_file.is_file() else {"message": "新版前端尚未构建。"}
+        return frontend_index()
 
     return api
 

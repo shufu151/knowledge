@@ -68,6 +68,8 @@ class RetrievalFilters(BaseModel):
     reranking_llm: str | None = None
     mmr: bool | None = None
     prioritize_table: bool | None = None
+    web_search: bool = False
+    web_urls: list[str] = Field(default_factory=list, max_length=5)
     answer_language: Literal["zh", "en"] | None = None
     citation: Literal["highlight", "inline", "off"] | None = None
     mindmap: bool | None = None

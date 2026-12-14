@@ -4,7 +4,7 @@ import threading
 import uuid
 from pathlib import Path, PureWindowsPath
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlmodel import Session
@@ -159,8 +159,12 @@ def upload_files_batch(
     background_tasks: BackgroundTasks,
     uploads: list[UploadFile] = File(...),
     visibility: str = Query(default="private", pattern="^(private|public)$"),
+    upload_intent: str | None = Header(default=None, alias="X-Upload-Intent"),
     user=Depends(current_user),
 ):
+    # Older chat pages call the same batch endpoint as the knowledge library.
+    if upload_intent != "knowledge-library":
+        raise HTTPException(409, "请刷新页面。新增知识库文档请使用知识库页面的上传入口。")
     if not uploads:
         raise HTTPException(422, "请选择要上传的文件。")
     if len(uploads) > 50:

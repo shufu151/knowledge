@@ -5,6 +5,7 @@ import {
   RefreshCw, Send, Settings, SlidersHorizontal, Trash2, Users, X,
 } from 'lucide-react'
 import OperationDialog, { useOperationDialog } from './OperationDialog.jsx'
+import HelpPage from './HelpPage.jsx'
 import './style.css'
 
 const displayConversationName = name => name.replace(/^Untitled(?= - |$)/, '未命名对话')
@@ -69,12 +70,14 @@ const request = async (path, options = {}) => {
   return data
 }
 
-const uploadRequest = (path, body, onProgress) => new Promise((resolve, reject) => {
+const uploadRequest = (path, body, onProgress, headers = {}) => new Promise((resolve, reject) => {
   const xhr = new XMLHttpRequest()
   xhr.open('POST', `/api/v1${path}`)
+  for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
   xhr.upload.onprogress = event => {
-    if (event.lengthComputable) onProgress(Math.round(event.loaded * 100 / event.total))
+    if (event.lengthComputable && event.total > 0) onProgress(Math.min(99, Math.floor(event.loaded * 100 / event.total)))
   }
+  xhr.upload.onload = () => onProgress(100)
   xhr.onerror = () => reject(new Error('网络错误，文件上传中断。'))
   xhr.onload = () => {
     let data
@@ -138,7 +141,79 @@ function EvidenceCard({ evidence, indexId }) {
     <summary><span>{evidence.source}</span><span className="evidence-meta">{evidence.page && `第 ${evidence.page} 页`}{typeof evidence.score === 'number' && `　相关度 ${evidence.score.toFixed(2)}`}</span></summary>
     <blockquote className="evidence-markdown"><Markdown highlightTerm={highlightTerm}>{mathExcerpt}</Markdown></blockquote>
     {evidence.file_id && <a href={`/api/v1/indexes/${indexId}/files/${evidence.file_id}/download`} target="_blank" rel="noreferrer">查看来源文件</a>}
+    {typeof evidence.url === 'string' && /^https?:\/\//i.test(evidence.url) && <a href={evidence.url} target="_blank" rel="noreferrer">打开网页来源</a>}
   </details>
+}
+
+const reviewStatusLabels = {
+  '不一致': '需要核对',
+  '匹配': '符合知识库',
+  '知识库依据冲突': '知识库资料冲突',
+  '未找到依据': '未找到依据',
+  '无法确认': '无法确认',
+}
+
+function ReviewAttachment({ attachment }) {
+  const { name, phase, percent, detail, originalUrl } = attachment
+  return <div className="review-attachment">
+    <div className="review-attachment-heading">
+      <span className="review-attachment-name"><strong title={name}>{name}</strong><small>仅供本次核验，不加入知识库</small></span>
+      {originalUrl && <a href={originalUrl}>下载原文件</a>}
+    </div>
+    <div role="status" className="review-attachment-status">
+      {phase === 'uploading' && (percent == null ? '正在上传…' : '正在上传 · ' + percent + '%')}
+      {phase === 'receiving' && '上传 100% · 等待服务器确认'}
+      {phase === 'upload-failed' && '上传失败'}
+      {phase === 'reviewing' && ('已上传 · ' + detail)}
+      {phase === 'complete' && '已上传 · 核验完成'}
+      {phase === 'review-failed' && '已上传 · 核验失败'}
+      {phase === 'status-unavailable' && '已上传 · 暂时无法读取核验状态'}
+    </div>
+    {['uploading', 'receiving'].includes(phase) && <progress max="100" value={percent ?? undefined} aria-label="文件上传进度" />}
+    {['upload-failed', 'review-failed', 'status-unavailable'].includes(phase) && <p className="review-attachment-error">{detail}</p>}
+  </div>
+}
+
+function ReviewCard({ review }) {
+  return <section className="review-card">
+    <div className="review-card-heading">
+      <div><span className="review-kicker">临时文档核验</span><h3>{review.name}</h3></div>
+      <span className="review-expiry">文件和结果将在 2 小时后清理</span>
+    </div>
+    <div className="review-summary"><h4>文档摘要</h4><div className="markdown-content"><Suspense fallback={<p>正在整理摘要…</p>}><Markdown>{review.summary}</Markdown></Suspense></div></div>
+    <div className="review-counts">
+      {Object.entries(review.counts || {}).filter(([, count]) => count > 0).map(([status, count]) =>
+        <span className={'review-count ' + (status === '不一致' ? 'mismatch' : 'neutral')} key={status}>
+          {reviewStatusLabels[status] || status} {count}
+        </span>
+      )}
+    </div>
+    {review.findings?.length
+      ? <div className="review-findings">{review.findings.map(finding => <article className="review-finding" key={finding.id}>
+        <div className="review-finding-heading">
+          <strong>{finding.name}</strong>
+          <span className={'review-badge ' + (finding.status === '不一致' ? 'mismatch' : 'neutral')}>{reviewStatusLabels[finding.status] || finding.status}</span>
+        </div>
+        <p className="review-reported">{finding.location?.kind === 'image_ocr' ? '图片识别值' : '报告值'} <mark>{finding.reported_value}</mark>{finding.model_context && <span> · {finding.model_context}</span>}</p>
+        {finding.location?.kind === 'image_ocr' && <p className="review-reason">图片识别文本第 {finding.location.line_start} 行附近：{finding.quote}</p>}
+        <p className="review-reason">{finding.reason}</p>
+        {finding.references?.map((reference, index) => <div className="review-reference" key={(reference.file_id || reference.source) + '-' + index}>
+          <strong>知识库值 {reference.value}</strong>
+          <blockquote>{reference.quote}</blockquote>
+          {reference.file_id
+            ? <a href={'/api/v1/indexes/' + review.index_id + '/files/' + reference.file_id + '/download' + (reference.page ? '#page=' + reference.page : '')} target="_blank" rel="noreferrer">
+              知识库依据：{reference.source}{reference.page ? ' · 第 ' + reference.page + ' 页' : ''}
+            </a>
+            : <span>知识库依据：{reference.source}{reference.page ? ' · 第 ' + reference.page + ' 页' : ''}</span>}
+        </div>)}
+        {finding.status === '不一致' && !finding.annotation_applied && finding.location?.kind !== 'image_ocr' && <p className="review-unannotated">找到了差异，但未能精确定位原文，因此没有添加批注。</p>}
+      </article>)}</div>
+      : <p className="muted">报告中没有发现可核验的技术参数。</p>}
+    <div className="review-downloads">
+      <a href={review.original_url}>下载原文件</a>
+      {review.annotated_available && <a className="review-download-primary" href={review.annotated_url}>下载高亮和批注副本（{review.annotation_count} 处）</a>}
+    </div>
+  </section>
 }
 
 const defaultPreferences = {
@@ -232,6 +307,7 @@ function App({ user, onLogout, ask, notify }) {
   const [page, setPage] = useState(() => pageFromLocation(user.admin))
   const [supportedTypes, setSupportedTypes] = useState([])
   const [sending, setSending] = useState(false)
+  const [attachments, setAttachments] = useState([])
   const [mobilePanel, setMobilePanel] = useState(null)
   const [collapsed, setCollapsed] = useState(false)
   const [leftWidth, setLeftWidth] = useState(250)
@@ -239,6 +315,9 @@ function App({ user, onLogout, ask, notify }) {
   const [resizeSide, setResizeSide] = useState(null)
   const [conversations, setConversations] = useState([])
   const [activeId, setActiveId] = useState(null)
+  const conversationAttachments = attachments.filter(item => item.conversationId === activeId)
+  const visibleAttachment = conversationAttachments.at(-1)
+  const reviewing = attachments.some(item => ['uploading', 'receiving', 'reviewing'].includes(item.phase))
   const [messages, setMessages] = useState([])
   const [question, setQuestion] = useState('')
   const [documents, setDocuments] = useState([])
@@ -249,6 +328,8 @@ function App({ user, onLogout, ask, notify }) {
   const [reasoning, setReasoning] = useState('simple')
   const [visibility, setVisibility] = useState('private')
   const [scope, setScope] = useState('select')
+  const [webSearch, setWebSearch] = useState(false)
+  const [webUrls, setWebUrls] = useState('')
   const [preferences, setPreferences] = useState(defaultPreferences)
   const [settingsTab, setSettingsTab] = useState('user')
   const [modelKind, setModelKind] = useState('chat')
@@ -264,7 +345,6 @@ function App({ user, onLogout, ask, notify }) {
     const list = await request(`/indexes/${targetIndex}/files`)
     setDocuments(list)
     setSelectedIds(current => {
-      if (!current.length) return list.map(file => file.id)
       const previousIds = new Set(documents.map(file => file.id))
       const availableIds = new Set(list.map(file => file.id))
       const newlyAdded = list.filter(file => !previousIds.has(file.id)).map(file => file.id)
@@ -372,6 +452,7 @@ function App({ user, onLogout, ask, notify }) {
         notify(reason.message)
         return
       }
+      setAttachments(current => current.map(item => item.conversationId === null ? { ...item, conversationId } : item))
     }
     setQuestion('')
     setMessages(current => [...current, { role: 'user', text: submitted }, { role: 'assistant', text: '', pending: true }])
@@ -383,6 +464,8 @@ function App({ user, onLogout, ask, notify }) {
           message: submitted, model, reasoning,
           filters: {
             scope, file_ids: selectedIds, ...preferences,
+            web_search: webSearch,
+            web_urls: webUrls.split(/[\s,，]+/).map(value => value.trim()).filter(Boolean).slice(0, 5),
             answer_language: preferences.language,
             citation: preferences.citation,
             mindmap: preferences.mindmap,
@@ -436,7 +519,62 @@ function App({ user, onLogout, ask, notify }) {
     }
   }
 
-  async function uploadDocument(event) {
+  async function reviewDocument(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || reviewing) return
+    const id = crypto.randomUUID?.() || String(Date.now())
+    const selectedFile = { id, name: file.name, conversationId: activeId }
+    const addAttachment = updates => setAttachments(current => [...current, { ...selectedFile, ...updates }])
+    const updateAttachment = updates => setAttachments(current => current.map(item => item.id === id ? { ...item, ...updates } : item))
+    if (scope === 'select' && selectedIds.length === 0) {
+      const detail = '请先在右侧选择检索范围和知识库文档，再添加此文件。'
+      addAttachment({ phase: 'upload-failed', detail })
+      notify(detail)
+      return
+    }
+
+    addAttachment({ phase: 'uploading' })
+    const body = new FormData()
+    body.append('upload', file)
+    body.append('model', model)
+    body.append('scope', scope)
+    if (scope === 'select') selectedIds.forEach(id => body.append('file_ids', id))
+
+    let job
+    try {
+      job = await uploadRequest('/reviews', body, percent => {
+        updateAttachment({ phase: percent === 100 ? 'receiving' : 'uploading', percent })
+      })
+      const originalUrl = '/api/v1/reviews/' + job.id + '/original'
+      updateAttachment({ phase: 'reviewing', detail: job.status || '等待核验', originalUrl })
+      let result
+      do {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        result = await request('/reviews/' + job.id)
+        updateAttachment({ detail: result.status })
+      } while (!['完成', '失败'].includes(result.status))
+      if (result.status === '完成') {
+        updateAttachment({
+          phase: 'complete',
+          result: {
+            ...result,
+            original_url: originalUrl,
+            annotated_url: '/api/v1/reviews/' + job.id + '/annotated',
+            index_id: indexId,
+          },
+        })
+      } else {
+        updateAttachment({ phase: 'review-failed', detail: result.error || '服务器未能完成此次核验。' })
+      }
+    } catch (reason) {
+      const message = localizedError(reason.message, job ? '暂时无法读取核验状态。' : '文件上传失败，请稍后重试。')
+      updateAttachment({ phase: job ? 'status-unavailable' : 'upload-failed', detail: message })
+      notify(message)
+    }
+  }
+
+  async function uploadKnowledgeDocuments(event) {
     const selectedFiles = Array.from(event.target.files || [])
     if (!selectedFiles.length) return
     if (indexId == null) {
@@ -451,7 +589,7 @@ function App({ user, onLogout, ask, notify }) {
     try {
       const job = await uploadRequest(`/indexes/${indexId}/files/batch?visibility=${visibility}`, body, percent => {
         setUploadProgress(current => current ? { ...current, stage: 'uploading', percent: Math.min(60, Math.round(percent * 0.6)) } : current)
-      })
+      }, { 'X-Upload-Intent': 'knowledge-library' })
       setUploadProgress(current => current ? { ...current, stage: 'indexing', percent: 65, jobId: job.id } : current)
       let result
       do {
@@ -606,7 +744,7 @@ function App({ user, onLogout, ask, notify }) {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
-  }, [messages])
+  }, [messages, visibleAttachment?.result])
 
   useEffect(() => {
     if (!mobilePanel) return
@@ -657,8 +795,8 @@ function App({ user, onLogout, ask, notify }) {
         {page === 'chat' && <div className="workspace">
           <main className="conversation">
             <div className="messages">
-              {!messages.length && <div className="empty"><h2>你好，{user.username}</h2><p>选择知识范围，输入问题开始检索。</p></div>}
-              {messages.map((message, index) => <div key={index} className={`bubble ${message.role} ${message.pending ? 'pending' : ''}`}>
+              {!messages.length && !visibleAttachment && <div className="empty"><h2>你好，{user.username}</h2><p>选择知识范围，输入问题开始检索。</p></div>}
+              {messages.map((message, index) => <div key={index} className={'bubble ' + message.role + (message.pending ? ' pending' : '')}>
                 <div className="markdown-content"><Suspense fallback={<div>{message.text}</div>}><Markdown>{message.text || (message.pending ? '正在检索并生成回答…' : '')}</Markdown></Suspense></div>
                 {message.pending && <span className="stream-cursor" aria-label="正在生成回答" />}
                 {message.evidence?.length > 0 && <div className="evidence-list"><h4>{message.evidence.some(item => item.kind === 'retrieved') ? '检索来源' : '来源 · 引用资料'}</h4>{message.evidence.some(item => item.kind === 'retrieved') && <p className="muted evidence-fallback-note">模型没有精确匹配出引用原文，以下列出本次实际检索并提供给模型的资料片段。</p>}{message.evidence.map((item, itemIndex) => <EvidenceCard key={`${item.file_id || item.source}-${itemIndex}`} evidence={item} indexId={indexId} />)}</div>}
@@ -669,10 +807,14 @@ function App({ user, onLogout, ask, notify }) {
                   </div>
                 )}
               </div>)}
+              {conversationAttachments.map(item => item.result && <div key={item.id} className="bubble assistant review-message"><ReviewCard review={item.result} /></div>)}
               <div ref={messagesEndRef} />
             </div>
+            {visibleAttachment && <ReviewAttachment attachment={visibleAttachment} />}
             <div className="composer">
-              <label className="attach" title="选择一个或多个文档"><Plus size={21} /><input type="file" multiple accept={supportedTypes.join(',') || undefined} onChange={uploadDocument} aria-label="添加文档" /></label>
+              <label className={'attach' + (reviewing ? ' is-disabled' : '')} title="上传 PDF、DOCX 或图片进行临时核验，不加入知识库">
+                <Plus size={21} /><input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" disabled={reviewing} onChange={reviewDocument} aria-label="上传报告或图片进行临时核验" />
+              </label>
               <textarea value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); sendQuestion() } }} aria-label="输入问题" placeholder="输入你的问题…" />
               <select value={model} onChange={event => setModel(event.target.value)} aria-label="聊天模型">{models.chat_models.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
               <select value={reasoning} onChange={event => setReasoning(event.target.value)} aria-label="推理方式">{models.reasoning_modes.map(item => <option key={item} value={item}>{reasoningLabel(item)}</option>)}</select>
@@ -687,6 +829,12 @@ function App({ user, onLogout, ask, notify }) {
             </div>
             <details open className="context-section"><summary>检索范围</summary>
               <select value={scope} onChange={event => setScope(event.target.value)}><option value="all">搜索全部可访问文件</option><option value="select">搜索指定文件</option></select>
+              {scope === 'select' && documents.length > 0 && <div className="document-selection-actions">
+                <button type="button" className="secondary-button" disabled={documents.every(file => selectedIds.includes(file.id))}
+                  onClick={() => setSelectedIds(documents.map(file => file.id))}>全选</button>
+                <button type="button" className="secondary-button" disabled={selectedIds.length === 0}
+                  onClick={() => setSelectedIds([])}>全不选</button>
+              </div>}
               <div className="document-list">
                 {documents.map(file => <label key={file.id} className="document-option"><input type="checkbox" checked={scope === 'all' || selectedIds.includes(file.id)} disabled={scope === 'all'} onChange={event => setSelectedIds(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))} /><span title={file.name}>{file.name}</span></label>)}
                 {!documents.length && <p className="muted">还没有可检索的文档</p>}
@@ -704,6 +852,13 @@ function App({ user, onLogout, ask, notify }) {
               <label className="check-option"><input type="checkbox" checked={preferences.use_reranking} onChange={event => setPreference('use_reranking', event.target.checked)} />启用重排序</label>
               <label>重排模型<select value={preferences.reranking_model} onChange={event => setPreference('reranking_model', event.target.value)}><option value="">默认模型</option>{(models.reranking_models || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             </details>
+            <details className="context-section"><summary>外部工具</summary>
+              <label className="check-option"><input type="checkbox" checked={webSearch} disabled={!models.features?.web_search} onChange={event => setWebSearch(event.target.checked)} />本次联网搜索</label>
+              <p className="muted">开启后仅将当前问题发送给公共网页搜索服务，不会发送知识库片段或上传文件内容。需要管理员配置联网搜索密钥。</p>
+              <label>读取公开网页<textarea rows="2" value={webUrls} onChange={event => setWebUrls(event.target.value)} placeholder="粘贴网页地址，每行一个，最多 5 个" /></label>
+              <p className="muted">读取网页只发送你粘贴的公开网址。内网地址和本机地址会被拒绝。</p>
+              <p className="muted">时间日期、计算换算和规格参数查询由本地工具处理或结合当前检索范围，无需联网。</p>
+            </details>
             <label className="visibility-picker">新上传文件默认权限
               <select value={visibility} onChange={event => setVisibility(event.target.value)}><option value="private">私有</option><option value="public">公开</option></select>
             </label>
@@ -712,7 +867,7 @@ function App({ user, onLogout, ask, notify }) {
         </div>}
 
         {page === 'knowledge' && <div className="page-panel">
-          <div className="page-heading"><div><h2>知识库</h2><p>管理文档和跨用户共享范围。</p></div><div className="knowledge-actions"><button className="secondary-button refresh-documents" onClick={() => refreshDocuments().then(() => notify('文档列表已更新。')).catch(reason => notify(reason.message))}><RefreshCw size={16} />刷新列表</button><label className="upload-button"><Plus size={17} />选择多个文件<input type="file" multiple accept={supportedTypes.join(',') || undefined} onChange={uploadDocument} /></label></div></div>
+          <div className="page-heading"><div><h2>知识库</h2><p>管理文档和跨用户共享范围。</p></div><div className="knowledge-actions"><button className="secondary-button refresh-documents" onClick={() => refreshDocuments().then(() => notify('文档列表已更新。')).catch(reason => notify(reason.message))}><RefreshCw size={16} />刷新列表</button><label className="upload-button"><Plus size={17} />选择多个文件<input type="file" multiple accept={supportedTypes.join(',') || undefined} onChange={uploadKnowledgeDocuments} /></label></div></div>
           <section className="upload-formats" aria-label="可选文件格式">
             <strong>可选文件格式</strong>
             {supportedTypes.length ? <ul>{supportedTypes.map(type => <li key={type}>{type}</li>)}</ul>
@@ -768,67 +923,7 @@ function App({ user, onLogout, ask, notify }) {
           </section>}
           {settingsTab === 'retention' && user.admin && <section className="settings-section"><h3>数据保留期限</h3><p>系统会按文件上传时间和对话最后更新时间定期清理数据。保留期设为 0 表示永久保留。清理会删除过期文件的原文件副本、切片及向量记录，以及过期对话，请结合公司归档要求设置。</p><form className="settings-form" onSubmit={saveRetention}><label>数据保留天数<input type="number" min="0" max="36500" value={retentionDays} onChange={event => setRetentionDays(Number(event.target.value))} /></label><p className="muted">当前设置：{retentionDays ? `${retentionDays} 天` : '永久保留'}</p><button>保存保留设置</button></form></section>}
         </div>}
-        {page === 'help' && <div className="page-panel help-panel">
-          <h2>使用帮助与知识库说明</h2>
-          <p>康尚知识问答助手采用 RAG（检索增强生成）流程。系统先从所选资料中找出相关片段，再把问题和片段交给聊天模型组织答案。若模型引用能与原文准确匹配，回答下方显示“引用资料”；若引用无法精确匹配，则显示最多 3 条本次实际检索并提供给模型的“检索来源”，并标明来源文件和页码（解析器提供时）。</p>
-
-          <details open><summary>如何开始问答</summary><ol>
-            <li>在左侧新建对话，或选择已有对话。</li>
-            <li>点击输入框左侧的加号，可一次选择多个文件；知识库页面也可以批量上传。上传后等待索引完成。</li>
-            <li>将文件设为“私有”或“公开”。私有文件仅所有者可查阅，公开文件可被其他登录用户查看和检索。</li>
-            <li>在右侧选择“搜索全部可访问文件”或“搜索指定文件”，再选择检索模式。混合检索同时结合语义相似度和关键词。</li>
-            <li>查看回答中的来源卡片。点击来源文件可下载原文件。若解析器提供页码，则同时显示页码。</li>
-          </ol></details>
-
-          <details open><summary>文档如何解析和建立索引</summary>
-            <h3>支持的输入类型</h3>
-            <p>请在知识库上传区查看当前服务器允许选择的文件扩展名。每种格式的索引结果会在上传进度区逐项显示。</p>
-            <p>文本和 Markdown 会抽取文字；Office 文档由表格或通用文档解析器处理；网页文件会提取页面内容。PDF 默认走 PDF 解析流水线，并保留可用的页码等元数据。</p>
-            <h3>图片和扫描件</h3>
-            <p>图片可以进入索引流程。默认图片解析器会在 .env 配置 MINERU_TOKEN 时使用 MinerU Reader，否则使用项目配置的图像解析器。PDF 默认按页抽取文字并生成页面缩略图。扫描页是否能提取文字，取决于选用的 PDF 解析方式；需要 OCR 时可在解析设置中使用支持 OCR 的解析器，例如 PaddleOCR、Docling 或已配置的云端文档解析器。识别结果的质量取决于原图清晰度、版面和解析服务能力。</p>
-            <p>图像解析通常把识别到的文字、说明或表格内容转成文本片段后参与检索。原始图片文件会保存在文件存储中。具体索引内容依所选解析器而异。</p>
-            <h3>结构化与切片</h3>
-            <p>解析阶段会尽量保留来源文件名、页码、表格类型等元数据。随后按 TokenSplitter 切片。当前文件索引流水线默认片段长度约 1024 个词元、重叠约 256 个词元，优先按段落分隔，再尝试换行、句点和零宽空格边界；开发者可通过文件索引解析配置覆写。重叠片段能保留相邻内容的上下文。文档结构或长表格可能影响切片边界。</p>
-            <p>每个片段会保存为文档记录并生成向量。文件元数据、所有者、私有/公开范围和源文件路径保存在应用 SQLite 数据库的文件集合表中。</p>
-          </details>
-
-          <details open><summary>切片向量和检索数据保存在哪里</summary>
-            <ul>
-              <li>账号、对话、设置和文件元数据保存在新版数据目录下的 user_data/sql.db。</li>
-              <li>原始上传文件保存在 user_data/files/index_*/ 目录。</li>
-              <li>文本片段文档保存在 user_data/docstore/，当前默认后端为 LanceDB。</li>
-              <li>向量保存在 user_data/vectorstore/，当前默认后端为持久化 ChromaDB。</li>
-            </ul>
-            <p>新版默认数据目录是 ktem_app_data/react。文件记录、文本片段与向量通过文件 ID 关联。私有/公开权限在检索前按文件所有者及共享范围过滤。</p>
-          </details>
-
-          <details open><summary>检索选项说明</summary>
-            <dl>
-              <dt>检索范围</dt><dd>“搜索全部”会搜索当前用户自己的私有文件和所有公开文件；“指定文件”只搜索勾选的可访问文件。</dd>
-              <dt>混合检索</dt><dd>同时利用语义向量相似度和全文词项匹配，适合自然语言问题与型号、编号、参数混合的内容。</dd>
-              <dt>向量检索</dt><dd>将问题转成向量，与片段向量比较语义相似度。即使措辞不同，也可能找到含义相近的内容。</dd>
-              <dt>全文检索</dt><dd>根据词语匹配 LanceDB 文档库的全文索引，适合精确产品型号、名称、编号和短语。当前索引采用 en_stem 词干分析器，英文词形处理更合适，中文关键词的全文匹配可能受分词影响。</dd>
-              <dt>重排序</dt><dd>在向量和全文初步召回后，再用专门的相关性模型对候选片段评分并重新排列。它用于改善结果顺序，不负责生成回答，也不等同于倒排索引。</dd>
-              <dt>检索片段数量</dt><dd>首轮候选片段数量。调高可能增加上下文覆盖，也会增加送入模型的材料量。</dd>
-              <dt>优先匹配表格</dt><dd>检索命中表格内容时，尝试补充同页或同文件的关联表格片段。</dd>
-              <dt>多样化检索</dt><dd>使用 MMR 思路降低候选片段之间的重复，让结果覆盖不同内容。</dd>
-            </dl>
-          </details>
-
-          <details open><summary>什么是重排序和倒排索引</summary>
-            <p><b>重排序（Reranking）</b>在初次检索后，再用专门的相关性模型对候选片段与问题逐一评分并重新排序。它可以把更贴近问题的片段放到前面，但会增加计算或 API 调用成本。重排模型需要先由管理员配置。</p>
-            <p><b>倒排索引</b>把词语映射到包含该词的文档或片段列表，是全文检索常见的数据结构。检索时系统先根据问题中的词找到候选文本，再结合相关性排序。它与向量检索使用的语义距离不同，混合检索会结合两类信号。</p>
-          </details>
-
-          <details open><summary>推理、引用和模型设置</summary>
-            <p><b>简单问答</b>直接用检索片段组织答案；<b>多步推理</b>先拆分或改写问题，再汇总子问题结果；<b>边推理边执行（ReAct）</b>由模型在工具间迭代行动；<b>先规划再执行（ReWOO）</b>先规划步骤，再执行工具并汇总。</p>
-            <p>回答语言指定输出语言；引用样式控制回答中的引用方式；最大上下文长度限制模型输入规模；历史对话轮数控制多少轮历史消息随当前问题一起传给模型；思维导图会在支持的推理流水线中尝试生成导图。</p>
-            <p>设置页的默认聊天模型用于生成回答。向量模型用于建立索引和把检索问题转换为向量。重排模型用于初次检索之后的候选排序。添加或更换 向量模型后，已有向量不会自动重算，通常需要用同一模型重新建立对应文件的索引。</p>
-            {user.admin ? <p>管理员可在“设置 → 模型管理”添加 OpenAI 兼容的聊天和向量接口，或添加 Cohere 格式的重排服务。按表单填写模型配置名、服务端模型标识、接口基础地址 和 接口密钥，并可设为默认。接口密钥 存在新版服务端模型配置数据库中，不会返回给浏览器。添加成功后刷新模型列表并保存个人默认选择。</p> : <p>模型由管理员在“设置 → 模型管理”配置。个人可以选择已配置的聊天模型并保存推理偏好。</p>}
-          </details>
-
-          <details><summary>参数说明</summary><p>上传大小和支持的文件扩展名由服务器的文件集合配置决定。切片长度与重叠当前使用代码默认值，可通过服务端的文件索引解析配置调整。向量数据库和文档数据库路径由 flowsettings.py 的 KH_VECTORSTORE、KH_DOCSTORE 配置决定。开发者修改这些配置后需重启服务；更换解析器或切片策略不会自动重建已有文件的索引。</p></details>
-        </div>}
+        {page === 'help' && <HelpPage supportedTypes={supportedTypes} />}
 
         <nav>{visibleSections.map(({ id, label, Icon }) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={19} />{label}</button>)}</nav>
       </section>

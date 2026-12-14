@@ -5,11 +5,15 @@ from .react.agent import ReactAgent
 from .rewoo.agent import RewooAgent
 from .tools import (
     BaseTool,
+    CalculatorTool,
     ComponentTool,
+    CurrentTimeTool,
     GoogleSearchTool,
     LLMTool,
     MCPTool,
+    SpecificationLookupTool,
     WikipediaTool,
+    WebPageReadTool,
 )
 
 __all__ = [
@@ -21,6 +25,10 @@ __all__ = [
     # tool
     "BaseTool",
     "ComponentTool",
+    "CurrentTimeTool",
+    "CalculatorTool",
+    "SpecificationLookupTool",
+    "WebPageReadTool",
     "GoogleSearchTool",
     "WikipediaTool",
     "LLMTool",

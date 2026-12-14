@@ -1,4 +1,11 @@
 from .base import BaseTool, ComponentTool
+from .assistant_tools import (
+    CalculatorTool,
+    CurrentTimeTool,
+    PublicWebSearchTool,
+    SpecificationLookupTool,
+    WebPageReadTool,
+)
 from .google import GoogleSearchTool
 from .llm import LLMTool
 from .mcp import (
@@ -14,6 +21,11 @@ from .wikipedia import WikipediaTool
 __all__ = [
     "BaseTool",
     "ComponentTool",
+    "CurrentTimeTool",
+    "CalculatorTool",
+    "SpecificationLookupTool",
+    "PublicWebSearchTool",
+    "WebPageReadTool",
     "GoogleSearchTool",
     "WikipediaTool",
     "LLMTool",

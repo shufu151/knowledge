@@ -13,10 +13,14 @@ from pydantic import BaseModel, Field
 
 from kotaemon.agents import (
     BaseTool,
+    CalculatorTool,
+    CurrentTimeTool,
     GoogleSearchTool,
     LLMTool,
     RewooAgent,
+    SpecificationLookupTool,
     WikipediaTool,
+    WebPageReadTool,
 )
 from kotaemon.agents.tools.mcp import create_tools_from_config
 from kotaemon.base import BaseComponent, Document, HumanMessage, Node, SystemMessage
@@ -161,6 +165,10 @@ TOOL_REGISTRY = {
     "Wikipedia": WikipediaTool(),
     "LLM": LLMTool(),
     "SearchDoc": DocSearchTool(),
+    "CurrentTime": CurrentTimeTool(),
+    "Calculator": CalculatorTool(),
+    "SpecificationLookup": SpecificationLookupTool(),
+    "WebPageRead": WebPageReadTool(),
 }
 
 DEFAULT_REWRITE_PROMPT = (
@@ -417,7 +425,7 @@ class RewooAgentPipeline(BaseReasoning):
                     tools.extend(mcp_tools)
             else:
                 tool = TOOL_REGISTRY[tool_name]
-                if tool_name == "SearchDoc":
+                if tool_name in {"SearchDoc", "SpecificationLookup"}:
                     tool.retrievers = retrievers
                 elif tool_name == "LLM":
                     tool.llm = solver_llm
@@ -456,6 +464,10 @@ class RewooAgentPipeline(BaseReasoning):
             ("Google 搜索", "Google"),
             ("语言模型", "LLM"),
             ("文档检索", "SearchDoc"),
+            ("时间日期", "CurrentTime"),
+            ("计算与单位换算", "Calculator"),
+            ("规格参数查询", "SpecificationLookup"),
+            ("读取网页", "WebPageRead"),
         ]
         try:
             tool_choices += mcp_manager.list_registered_mcp_servers()
@@ -490,7 +502,7 @@ class RewooAgentPipeline(BaseReasoning):
             },
             "tools": {
                 "name": "知识检索工具",
-                "value": ["SearchDoc", "LLM"],
+                "value": ["SearchDoc", "LLM", "CurrentTime", "Calculator", "SpecificationLookup"],
                 "component": "checkboxgroup",
                 "choices": tool_choices,
             },

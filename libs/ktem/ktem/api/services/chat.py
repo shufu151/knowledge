@@ -3,17 +3,25 @@ from datetime import datetime
 import re
 
 from fastapi import HTTPException
+from decouple import config
 from sqlalchemy import select
 from sqlmodel import Session
 from tzlocal import get_localzone
 
 from ktem.components import reasonings
+from kotaemon.agents.tools.assistant_tools import (
+    PublicWebRetriever,
+    StaticResultsRetriever,
+    UtilityRetriever,
+    WebPageReadTool,
+)
 from ktem.db.engine import engine
 from ktem.db.models import Conversation
 from ktem.index.file.access import list_accessible_sources
 from ktem.index.file import FileIndex
 from ktem.llms.manager import llms
 from ktem.rerankings.manager import reranking_models_manager
+from kotaemon.base import RetrievedDocument
 
 from .common import app_settings_for_user, primary_file_index
 
@@ -54,6 +62,7 @@ def _structured_evidence(metadata: dict, question: str) -> dict | None:
     return {
         "kind": str(metadata.get("evidence_type") or "citation"),
         "source": str(item.get("source") or "未知来源"),
+        "url": item.get("url"),
         "file_id": item.get("file_id"),
         "page": item.get("page"),
         "excerpt": excerpt,
@@ -157,6 +166,44 @@ def stream_chat(application, user, conversation_id: str, payload, filters=None):
             settings[f"index.options.{index.id}.reranking"] = reranking_model
 
     retrievers = _build_retrievers(application, settings, user, filters)
+    retrievers.append(UtilityRetriever())
+    if filters.web_search:
+        if not config("TAVILY_API_KEY", default="").strip():
+            raise HTTPException(status_code=503, detail="联网搜索尚未配置，请联系管理员。")
+        public_documents = PublicWebRetriever().run(payload.message)
+        if public_documents:
+            retrievers.append(StaticResultsRetriever(documents=public_documents))
+    if filters.web_urls:
+        public_pages = []
+        for url in filters.web_urls:
+            page_content = WebPageReadTool().run(url)
+            public_pages.append(RetrievedDocument(
+                text=page_content,
+                metadata={
+                    "file_name": url,
+                    "type": "web",
+                    "retrieval_evidence": {
+                        "source": url,
+                        "url": url,
+                        "excerpt": page_content[:6000],
+                    },
+                },
+            ))
+        retrievers.append(StaticResultsRetriever(documents=public_pages))
+        if reasoning_id in {"ReAct", "ReWOO"}:
+            tool_key = f"reasoning.options.{reasoning_id}.tools"
+            enabled_tools = list(settings.get(tool_key, []))
+            for tool_name in ("CurrentTime", "Calculator", "SpecificationLookup", "WebPageRead"):
+                if tool_name not in enabled_tools:
+                    enabled_tools.append(tool_name)
+            settings[tool_key] = enabled_tools
+    elif reasoning_id in {"ReAct", "ReWOO"}:
+        tool_key = f"reasoning.options.{reasoning_id}.tools"
+        enabled_tools = list(settings.get(tool_key, []))
+        for tool_name in ("CurrentTime", "Calculator", "SpecificationLookup", "WebPageRead"):
+            if tool_name not in enabled_tools:
+                enabled_tools.append(tool_name)
+        settings[tool_key] = enabled_tools
     pipeline_state = {
         "app": deepcopy(saved_state.get("app", {"regen": False})),
         "pipeline": deepcopy(saved_state.get(reasoning_id, {})),

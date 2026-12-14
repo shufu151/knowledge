@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from decouple import config
 
 from ktem.embeddings.manager import embedding_models_manager
 from ktem.llms.manager import llms
@@ -64,6 +65,7 @@ def get_models(user=Depends(current_user)):
         "features": {
             "model_picker": not getattr(flowsettings, "KH_DEMO_MODE", False)
             and not getattr(flowsettings, "KH_SSO_ENABLED", False),
+            "web_search": bool(config("TAVILY_API_KEY", default="").strip()),
         },
     }
 
