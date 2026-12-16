@@ -1,411 +1,187 @@
 <div align="center">
+  <img src="kangshang-logo2.svg" alt="康尚标志" width="88" />
 
-# kotaemon
+  <h1>康尚知识问答助手</h1>
 
-An open-source clean & customizable RAG UI for chatting with your documents. Built with both end users and
-developers in mind.
+  <p>面向企业内部资料的知识检索、问答与报告参数核验系统。</p>
 
-![Preview](https://raw.githubusercontent.com/Cinnamon/kotaemon/main/docs/images/preview-graph.png)
-
-<a href="https://trendshift.io/repositories/11607" target="_blank"><img src="https://trendshift.io/api/badge/repositories/11607" alt="Cinnamon%2Fkotaemon | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-
-[Live Demo #1](https://huggingface.co/spaces/cin-model/kotaemon) |
-[Live Demo #2](https://huggingface.co/spaces/cin-model/kotaemon-demo) |
-[Online Install](https://cinnamon.github.io/kotaemon/online_install/) |
-[Colab Notebook (Local RAG)](https://colab.research.google.com/drive/1eTfieec_UOowNizTJA1NjawBJH9y_1nn)
-
-[User Guide](https://cinnamon.github.io/kotaemon/) |
-[Developer Guide](https://cinnamon.github.io/kotaemon/development/) |
-[Feedback](https://github.com/Cinnamon/kotaemon/issues) |
-[Contact](mailto:kotaemon.support@cinnamon.is)
-
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/release/python-31013/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-<a href="https://github.com/Cinnamon/kotaemon/pkgs/container/kotaemon" target="_blank">
-<img src="https://img.shields.io/badge/docker_pull-kotaemon:latest-brightgreen" alt="docker pull ghcr.io/cinnamon/kotaemon:latest"></a>
-![download](https://img.shields.io/github/downloads/Cinnamon/kotaemon/total.svg?label=downloads&color=blue)
-<a href='https://huggingface.co/spaces/cin-model/kotaemon-demo'><img src='https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue'></a>
-<a href="https://hellogithub.com/en/repository/d3141471a0244d5798bc654982b263eb" target="_blank"><img src="https://abroad.hellogithub.com/v1/widgets/recommend.svg?rid=d3141471a0244d5798bc654982b263eb&claim_uid=RLiD9UZ1rEHNaMf&theme=small" alt="Featured｜HelloGitHub" /></a>
-
+  <p><a href="#快速开始">快速开始</a> · <a href="#功能介绍">功能介绍</a> · <a href="#系统架构">系统架构</a> · <a href="#数据与安全">数据与安全</a> · <a href="#开发说明">开发说明</a></p>
 </div>
 
-<!-- start-intro -->
+## 项目介绍
 
-## Introduction
+康尚知识问答助手用于整理和查询企业标准资料。用户将文档加入知识库后，系统会解析内容、切分文本并建立全文和向量索引。提问时，系统先判断问题是否需要知识库资料，再按用户权限检索相关内容，交给配置的语言模型组织答案，并展示引用来源。
 
-This project serves as a functional RAG UI for both end users who want to do QA on their
-documents and developers who want to build their own RAG pipeline.
-<br>
+聊天窗口也可以附加待检查的报告或图片。附件只用于当前会话的摘要与参数核对，不会进入标准知识库。系统把报告中的参数与用户可访问的标准资料进行比对，展示判断结果和来源，便于人工复核。
 
-```yml
-+----------------------------------------------------------------------------+
-| End users: Those who use apps built with `kotaemon`.                       |
-| (You use an app like the one in the demo above)                            |
-|     +----------------------------------------------------------------+     |
-|     | Developers: Those who built with `kotaemon`.                   |     |
-|     | (You have `import kotaemon` somewhere in your project)         |     |
-|     |     +----------------------------------------------------+     |     |
-|     |     | Contributors: Those who make `kotaemon` better.    |     |     |
-|     |     | (You make PR to this repo)                         |     |     |
-|     |     +----------------------------------------------------+     |     |
-|     +----------------------------------------------------------------+     |
-+----------------------------------------------------------------------------+
+本仓库基于 Kotaemon 与 KTEM 代码组织，提供康尚品牌的中文使用界面和面向本地运行的配置。主要使用 React、FastAPI 和 Python，可连接 Qwen 兼容接口，也保留其他模型适配能力。
+
+## 功能介绍
+
+- **知识文档管理**：批量上传文档，查看上传及索引进度，管理文档名称，并设置私有或公开权限。
+- **按权限检索问答**：支持向量语义检索、全文关键词检索和混合检索，可选择检索范围、结果数量及重排序模型。
+- **来源引用**：回答可附带相关文档片段、来源文件和页码，便于检查依据。
+- **临时报告核验**：在聊天中附加 PDF、DOCX 或图片，提取其中的参数并与知识库资料比较。临时附件不会成为标准知识，也不会写入知识库索引。
+- **模型配置**：聊天模型、Embedding 模型和重排模型分开配置。支持在界面中管理模型，也可用环境变量提供初始配置。
+- **账号与会话**：支持注册和登录、管理员权限、会话历史、用户偏好和数据保留设置。
+- **本地工具**：提供当前日期与时间、四则运算、常见单位换算和知识库规格查询。
+- **运维辅助**：提供数据库迁移、知识库数据备份与校验、检索评测接口及并发基线脚本。
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    U[浏览器用户] --> R[React 前端]
+    R --> A[FastAPI 接口]
+    A --> I[用户认证与权限校验]
+    A --> C[会话和问题分流]
+    C --> T[本地工具]
+    C --> Q[知识库检索]
+    Q --> F[全文检索]
+    Q --> V[向量检索]
+    F --> E[候选证据]
+    V --> E
+    E --> L[聊天模型]
+    L --> S[SSE 流式响应]
+    S --> R
+    R --> K[知识库上传]
+    K --> P[文档解析、切片、向量化]
+    P --> D[原始文件、DocStore、VectorStore]
+    R --> X[临时文档核验]
+    X --> Q
 ```
 
-### For end users
+| 模块 | 主要职责 |
+| --- | --- |
+| `frontend/` | React 页面、登录、对话、文档管理、设置和帮助内容 |
+| `libs/ktem/ktem/api/` | FastAPI 路由、认证、会话、知识库、临时核验与任务接口 |
+| `libs/ktem/ktem/index/` | 文件索引流程、读取器、文本切片及索引组件 |
+| `libs/kotaemon/kotaemon/` | 模型适配、Embedding、检索器、Agent 和工具实现 |
+| `flowsettings.py` | TheFlow 组件配置、模型池和存储组件装配 |
+| `scripts/` | 本地导入、数据库迁移、数据备份校验及并发基线脚本 |
 
-- **Clean & Minimalistic UI**: A user-friendly interface for RAG-based QA.
-- **Support for Various LLMs**: Compatible with LLM API providers (OpenAI, AzureOpenAI, Cohere, etc.) and local LLMs (via `ollama` and `llama-cpp-python`).
-- **Easy Installation**: Simple scripts to get you started quickly.
+项目提供两个运行入口，以适应不同使用场景：`api_app.py` 启动 React 与 FastAPI 组成的应用，`app.py` 启动 Gradio 界面。它们共享 Python 组件和配置，端口及数据目录应按实际部署分别设置。
 
-### For developers
+## 知识库处理流程
 
-- **Framework for RAG Pipelines**: Tools to build your own RAG-based document QA pipeline.
-- **Customizable UI**: See your RAG pipeline in action with the provided UI, built with <a href='https://github.com/gradio-app/gradio'>Gradio <img src='https://img.shields.io/github/stars/gradio-app/gradio'></a>.
-- **Gradio Theme**: If you use Gradio for development, check out our theme here: [kotaemon-gradio-theme](https://github.com/lone17/kotaemon-gradio-theme).
+1. 用户通过知识库页面上传文件，并选择私有或公开权限。
+2. 后端检查文件类型、用户权限及上传限制，将文件登记为索引任务。
+3. 读取器从 PDF、Word、表格、网页或其他已启用格式中提取文本和元数据。支持格式取决于安装的读取器和服务器依赖。
+4. 文本按索引配置切分为片段。片段保留来源文件、页码等元数据，用于后续引用。
+5. Embedding 模型把片段转换为向量，系统分别写入 DocStore 与 VectorStore；原始文件保存在文件存储中。
+6. 用户提问时，后端根据用户身份过滤可访问文件，再执行全文、向量或混合检索，并可对候选结果重排序。
+7. 模型根据问题和检索证据生成答案，前端以流式方式展示内容与引用。
 
-## Key Features
+上传建立的知识库内容是供多人问答使用的标准资料。聊天附件属于临时核验材料，处理路径与知识库索引分离。
 
-- **Host your own document QA (RAG) web-UI**: Support multi-user login, organize your files in private/public collections, collaborate and share your favorite chat with others.
+## 快速开始
 
-- **Organize your LLM & Embedding models**: Support both local LLMs & popular API providers (OpenAI, Azure, Ollama, Groq).
+以下命令以 Windows PowerShell 和 Python 3.10 为例。模型 API Key 请填写在本机 `.env` 文件中，不要提交到代码仓库。
 
-- **Hybrid RAG pipeline**: Sane default RAG pipeline with hybrid (full-text & vector) retriever and re-ranking to ensure best retrieval quality.
+### 1. 安装 Python 环境
 
-- **Multi-modal QA support**: Perform Question Answering on multiple documents with figures and tables support. Support multi-modal document parsing (selectable options on UI).
+确保已安装 Git、Python 环境管理器 uv 和 Node.js。克隆项目后，在仓库根目录运行：
 
-- **Advanced citations with document preview**: By default the system will provide detailed citations to ensure the correctness of LLM answers. View your citations (incl. relevant score) directly in the _in-browser PDF viewer_ with highlights. Warning when retrieval pipeline return low relevant articles.
-
-- **Support complex reasoning methods**: Use question decomposition to answer your complex/multi-hop question. Support agent-based reasoning with `ReAct`, `ReWOO` and other agents.
-
-- **Configurable settings UI**: You can adjust most important aspects of retrieval & generation process on the UI (incl. prompts).
-
-- **Extensible**: Being built on Gradio, you are free to customize or add any UI elements as you like. Also, we aim to support multiple strategies for document indexing & retrieval. `GraphRAG` indexing pipeline is provided as an example.
-
-![Preview](https://raw.githubusercontent.com/Cinnamon/kotaemon/main/docs/images/preview.png)
-
-## Installation
-
-> If you are not a developer and just want to use the app, please check out our easy-to-follow [User Guide](https://cinnamon.github.io/kotaemon/). Download the `.zip` file from the [latest release](https://github.com/Cinnamon/kotaemon/releases/latest) to get all the newest features and bug fixes.
-
-### System requirements
-
-1. [Python](https://www.python.org/downloads/) >= 3.10
-2. [Docker](https://www.docker.com/): optional, if you [install with Docker](#with-docker-recommended)
-3. [Unstructured](https://docs.unstructured.io/open-source/installation/full-installation#full-installation) if you want to process files other than `.pdf`, `.html`, `.mhtml`, and `.xlsx` documents. Installation steps differ depending on your operating system. Please visit the link and follow the specific instructions provided there.
-
-### With Docker (recommended)
-
-1. We support both `lite` & `full` version of Docker images. With `full` version, the extra packages of `unstructured` will be installed, which can support additional file types (`.doc`, `.docx`, ...) but the cost is larger docker image size. For most users, the `lite` image should work well in most cases.
-
-   - To use the `full` version.
-
-     ```shell
-     docker run \
-     -e GRADIO_SERVER_NAME=0.0.0.0 \
-     -e GRADIO_SERVER_PORT=7860 \
-     -v ./ktem_app_data:/app/ktem_app_data \
-     -p 7860:7860 -it --rm \
-     ghcr.io/cinnamon/kotaemon:main-full
-     ```
-
-   - To use the `full` version with bundled **Ollama** for _local / private RAG_.
-
-     ```shell
-     # change image name to
-     docker run <...> ghcr.io/cinnamon/kotaemon:main-ollama
-     ```
-
-   - To use the `lite` version.
-
-   ```shell
-    # change image name to
-    docker run <...> ghcr.io/cinnamon/kotaemon:main-lite
-   ```
-
-2. We currently support and test two platforms: `linux/amd64` and `linux/arm64` (for newer Mac). You can specify the platform by passing `--platform` in the `docker run` command. For example:
-
-   ```shell
-   # To run docker with platform linux/arm64
-   docker run \
-   -e GRADIO_SERVER_NAME=0.0.0.0 \
-   -e GRADIO_SERVER_PORT=7860 \
-   -v ./ktem_app_data:/app/ktem_app_data \
-   -p 7860:7860 -it --rm \
-   --platform linux/arm64 \
-   ghcr.io/cinnamon/kotaemon:main-lite
-   ```
-
-3. Once everything is set up correctly, you can go to `http://localhost:7860/` to access the WebUI.
-
-4. We use [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) to store docker images, all images can be found [here.](https://github.com/Cinnamon/kotaemon/pkgs/container/kotaemon)
-
-### Without Docker
-
-1. Clone the repository:
-
-   ```shell
-   git clone https://github.com/Cinnamon/kotaemon
-   cd kotaemon
-   ```
-
-2. Setup the environment:
-
-- **Option 1: Using [uv](https://docs.astral.sh/uv/getting-started/installation/) (recommended)**
-
-  ```shell
-  uv sync --python 3.10
-  source .venv/bin/activate
-  ```
-
-- **Option 2: Using conda**
-
-  ```shell
-  conda create -n kotaemon python=3.10
-  conda activate kotaemon
-
-  pip install -e "libs/kotaemon[all]"
-  pip install -e "libs/ktem"
-  ```
-
-3. Create a `.env` file in the root of this project. Use `.env.example` as a template.
-
-   The `.env` file is there to serve use cases where users want to pre-config the models before starting up the app (e.g. deploy the app on HF hub). The file will only be used to populate the db once upon the first run, it will no longer be used in consequent runs.
-
-4. (Optional) To enable in-browser `PDF_JS` viewer, download [PDF_JS_DIST](https://github.com/mozilla/pdf.js/releases/download/v4.0.379/pdfjs-4.0.379-dist.zip) then extract it to `libs/ktem/ktem/assets/prebuilt`.
-
-   <img src="https://raw.githubusercontent.com/Cinnamon/kotaemon/main/docs/images/pdf-viewer-setup.png" alt="pdf-setup" width="300">
-
-5. Start the web server:
-
-   ```shell
-   python app.py
-   ```
-
-   - The app will be automatically launched in your browser.
-   - Default username and password are both `admin`. You can set up additional users directly through the UI.
-
-   ![Chat tab](https://raw.githubusercontent.com/Cinnamon/kotaemon/main/docs/images/chat-tab.png)
-
-6. Check the `Resources` tab and `LLMs and Embeddings` and ensure that your `api_key` value is set correctly from your `.env` file. If it is not set, you can set it there.
-
-### Setup GraphRAG
-
-> [!NOTE]
-> Official MS GraphRAG indexing only works with OpenAI or Ollama API.
-> We recommend most users to use NanoGraphRAG implementation for straightforward integration with Kotaemon.
-
-<details>
-
-<summary>Setup Nano GRAPHRAG</summary>
-
-- Install nano-GraphRAG: `pip install nano-graphrag`
-- `nano-graphrag` install might introduce version conflicts, see [this issue](https://github.com/Cinnamon/kotaemon/issues/440)
-  - To quickly fix: `pip uninstall hnswlib chroma-hnswlib && pip install chroma-hnswlib`
-- Launch Kotaemon with `USE_NANO_GRAPHRAG=true` environment variable.
-- Set your default LLM & Embedding models in Resources setting and it will be recognized automatically from NanoGraphRAG.
-
-</details>
-
-<details>
-
-<summary>Setup LIGHTRAG</summary>
-
-- Install LightRAG: `pip install git+https://github.com/HKUDS/LightRAG.git`
-- `LightRAG` install might introduce version conflicts, see [this issue](https://github.com/Cinnamon/kotaemon/issues/440)
-  - To quickly fix: `pip uninstall hnswlib chroma-hnswlib && pip install chroma-hnswlib`
-- Launch Kotaemon with `USE_LIGHTRAG=true` environment variable.
-- Set your default LLM & Embedding models in Resources setting and it will be recognized automatically from LightRAG.
-
-</details>
-
-<details>
-
-<summary>Setup MS GRAPHRAG</summary>
-
-- **Non-Docker Installation**: If you are not using Docker, install GraphRAG with the following command:
-
-  ```shell
-  pip install "graphrag<=0.3.6" future
-  ```
-
-- **Setting Up API KEY**: To use the GraphRAG retriever feature, ensure you set the `GRAPHRAG_API_KEY` environment variable. You can do this directly in your environment or by adding it to a `.env` file.
-- **Using Local Models and Custom Settings**: If you want to use GraphRAG with local models (like `Ollama`) or customize the default LLM and other configurations, set the `USE_CUSTOMIZED_GRAPHRAG_SETTING` environment variable to true. Then, adjust your settings in the `settings.yaml.example` file.
-
-</details>
-
-### Setup Local Models (for local/private RAG)
-
-See [Local model setup](docs/local_model.md).
-
-### Setup multimodal document parsing (OCR, table parsing, figure extraction)
-
-These options are available:
-
-- [Azure Document Intelligence (API)](https://azure.microsoft.com/en-us/products/ai-services/ai-document-intelligence)
-- [Adobe PDF Extract (API)](https://developer.adobe.com/document-services/docs/overview/pdf-extract-api/)
-- [Docling (local, open-source)](https://github.com/DS4SD/docling) – see [integrations/docling.md](./docs/integrations/docling.md) for Kotaemon-specific setup.
-- [PaddleOCR (local, open-source)](https://github.com/PADDLEPADDLE/PADDLEOCR) – see [integrations/paddle_ocr.md](./docs/integrations/paddle_ocr.md) for Kotaemon-specific setup.
-
-Select corresponding loaders in `Settings -> Retrieval Settings -> File loader`
-
-### Customize your application
-
-- By default, all application data is stored in the `./ktem_app_data` folder. You can back up or copy this folder to transfer your installation to a new machine.
-
-- For advanced users or specific use cases, you can customize these files:
-
-  - `flowsettings.py`
-  - `.env`
-
-#### `flowsettings.py`
-
-This file contains the configuration of your application. You can use the example
-[here](flowsettings.py) as the starting point.
-
-<details>
-
-<summary>Notable settings</summary>
-
-```python
-# setup your preferred document store (with full-text search capabilities)
-KH_DOCSTORE=(Elasticsearch | LanceDB | SimpleFileDocumentStore)
-
-# setup your preferred vectorstore (for vector-based search)
-KH_VECTORSTORE=(ChromaDB | LanceDB | InMemory | Milvus | Qdrant)
-
-# Enable / disable multimodal QA
-KH_REASONINGS_USE_MULTIMODAL=True
-
-# Setup your new reasoning pipeline or modify existing one.
-KH_REASONINGS = [
-    "ktem.reasoning.simple.FullQAPipeline",
-    "ktem.reasoning.simple.FullDecomposeQAPipeline",
-    "ktem.reasoning.react.ReactAgentPipeline",
-    "ktem.reasoning.rewoo.RewooAgentPipeline",
-]
+```powershell
+git clone https://github.com/shufu151/knowledge.git
+Set-Location knowledge
+uv python install 3.10
+uv sync --frozen --python 3.10
 ```
 
-</details>
+部分原生依赖在 Windows 上需要 C++ 编译工具或对应的预编译包。若依赖安装失败，请根据错误包及项目环境单独处理。
 
-#### `.env`
+### 2. 配置模型
 
-This file provides another way to configure your models and credentials.
-
-<details>
-
-<summary>Configure model via the .env file</summary>
-
-- Alternatively, you can configure the models via the `.env` file with the information needed to connect to the LLMs. This file is located in the folder of the application. If you don't see it, you can create one.
-
-- Currently, the following providers are supported:
-
-  - **OpenAI**
-
-    In the `.env` file, set the `OPENAI_API_KEY` variable with your OpenAI API key in order
-    to enable access to OpenAI's models. There are other variables that can be modified,
-    please feel free to edit them to fit your case. Otherwise, the default parameter should
-    work for most people.
-
-    ```shell
-    OPENAI_API_BASE=https://api.openai.com/v1
-    OPENAI_API_KEY=<your OpenAI API key here>
-    OPENAI_CHAT_MODEL=gpt-3.5-turbo
-    OPENAI_EMBEDDINGS_MODEL=text-embedding-ada-002
-    ```
-
-  - **Azure OpenAI**
-
-    For OpenAI models via Azure platform, you need to provide your Azure endpoint and API
-    key. You might also need to provide your developments' name for the chat model and the
-    embedding model depending on how you set up Azure development.
-
-    ```shell
-    AZURE_OPENAI_ENDPOINT=
-    AZURE_OPENAI_API_KEY=
-    OPENAI_API_VERSION=2024-02-15-preview
-    AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-35-turbo
-    AZURE_OPENAI_EMBEDDINGS_DEPLOYMENT=text-embedding-ada-002
-    ```
-
-  - **Local Models**
-
-    - Using `ollama` OpenAI compatible server:
-
-      - Install [ollama](https://github.com/ollama/ollama) and start the application.
-
-      - Pull your model, for example:
-
-        ```shell
-        ollama pull llama3.1:8b
-        ollama pull nomic-embed-text
-        ```
-
-      - Set the model names on web UI and make it as default:
-
-        ![Models](https://raw.githubusercontent.com/Cinnamon/kotaemon/main/docs/images/models.png)
-
-    - Using `GGUF` with `llama-cpp-python`
-
-      You can search and download a LLM to be ran locally from the [Hugging Face Hub](https://huggingface.co/models). Currently, these model formats are supported:
-
-      - GGUF
-
-        You should choose a model whose size is less than your device's memory and should leave
-        about 2 GB. For example, if you have 16 GB of RAM in total, of which 12 GB is available,
-        then you should choose a model that takes up at most 10 GB of RAM. Bigger models tend to
-        give better generation but also take more processing time.
-
-        Here are some recommendations and their size in memory:
-
-      - [Qwen1.5-1.8B-Chat-GGUF](https://huggingface.co/Qwen/Qwen1.5-1.8B-Chat-GGUF/resolve/main/qwen1_5-1_8b-chat-q8_0.gguf?download=true): around 2 GB
-
-        Add a new LlamaCpp model with the provided model name on the web UI.
-
-  </details>
-
-### Adding your own RAG pipeline
-
-#### Custom Reasoning Pipeline
-
-1. Check the default pipeline implementation in [here](libs/ktem/ktem/reasoning/simple.py). You can make quick adjustment to how the default QA pipeline work.
-2. Add new `.py` implementation in `libs/ktem/ktem/reasoning/` and later include it in `flowssettings` to enable it on the UI.
-
-#### Custom Indexing Pipeline
-
-- Check sample implementation in `libs/ktem/ktem/index/file/graph`
-
-> (more instruction WIP).
-
-<!-- end-intro -->
-
-## Citation
-
-Please cite this project as
-
-```BibTeX
-@misc{kotaemon2024,
-    title = {Kotaemon - An open-source RAG-based tool for chatting with any content.},
-    author = {The Kotaemon Team},
-    year = {2024},
-    howpublished = {\url{https://github.com/Cinnamon/kotaemon}},
-}
+```powershell
+Copy-Item .env.example .env
 ```
 
-## Star History
+编辑 `.env` 中的 Qwen 配置：
 
-<a href="https://star-history.com/#Cinnamon/kotaemon&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Cinnamon/kotaemon&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Cinnamon/kotaemon&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Cinnamon/kotaemon&type=Date" />
- </picture>
-</a>
+```dotenv
+QWEN_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1
+QWEN_API_KEY=填写你的模型服务密钥
+QWEN_CHAT_MODEL=qwen-plus
+QWEN_EMBEDDING_MODEL=text-embedding-v3
+```
 
-## Contribution
+首次启动时，`.env` 可用于初始化模型配置。数据库已存在时，请在应用的“设置—模型管理”中检查或更新模型。聊天、向量和重排模型可分别配置。
 
-Since our project is actively being developed, we greatly value your feedback and contributions. Please see our [Contributing Guide](https://github.com/Cinnamon/kotaemon/blob/main/CONTRIBUTING.md) to get started. Thank you to all our contributors!
+### 3. 启动应用
 
-<a href="https://github.com/Cinnamon/kotaemon/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Cinnamon/kotaemon" />
-</a>
+启动 React 与 FastAPI 应用：
+
+```powershell
+$env:KH_API_PORT = '8000'
+.\scripts\start_new.ps1
+```
+
+启动后访问终端输出的本机地址，默认是 `http://127.0.0.1:8000`。如需在局域网访问，请使用终端显示的局域网地址，并确认防火墙开放对应端口。
+
+如需使用 Gradio 界面，可在另一个终端运行：
+
+```powershell
+.\.venv\Scripts\python.exe -Xutf8 app.py
+```
+
+默认情况下，React 与 FastAPI 数据位于 `ktem_app_data/react`，Gradio 应用数据由 `flowsettings.py` 配置。请在投入使用前核对数据目录、模型配置和账号权限。
+
+## 模型和环境变量
+
+| 变量 | 用途 |
+| --- | --- |
+| `QWEN_API_BASE` | Qwen 兼容接口地址 |
+| `QWEN_API_KEY` | 模型服务访问密钥 |
+| `QWEN_CHAT_MODEL` | 聊天生成模型标识 |
+| `QWEN_EMBEDDING_MODEL` | 文档向量化模型标识 |
+| `KH_API_HOST` / `KH_API_PORT` | FastAPI 监听地址和端口 |
+| `KH_API_APP_DATA_PATH` | React 与 FastAPI 应用数据目录 |
+| `KH_DATABASE_URL` | 可选关系数据库连接地址 |
+| `KH_FILESTORAGE_PATH` | 可选原始文件存储位置 |
+| `KH_DOCSTORE_PATH` | 可选文本节点存储位置 |
+| `KH_VECTORSTORE_PATH` | 可选向量存储位置 |
+| `KH_EMBEDDING_BATCH_SIZE` | 每次发送给 Embedding 接口的片段数量 |
+| `MINERU_TOKEN` | 可选 MinerU 文档解析与 OCR 服务凭证 |
+
+完整变量说明见 [`.env.example`](.env.example)。密钥应保存在本地环境或专门的密钥管理服务中。公开仓库只应保留空值和示例，不要提交真实凭证。
+
+## 数据与安全
+
+React 与 FastAPI 的默认数据根目录是 `ktem_app_data/react`。用户和应用配置写入关系数据库，默认数据库及其他文件存储位置由配置和数据根目录决定。原始文件、文本节点、向量索引和会话任务分别存储，备份时需要一起处理。
+
+文档分为私有和公开两种权限。私有文档只允许所有者访问，公开文档可供其他已登录用户检索。聊天中的临时报告不写入知识库。上传文件、账户和检索接口应通过当前登录用户的权限进行访问控制。
+
+单机部署可使用默认 SQLite 配置。切换 PostgreSQL、独立文件存储或独立向量服务时，应同时落实对应服务的访问控制、备份和恢复流程。备份脚本说明见 [`docs/operations/backup-and-migrations.md`](docs/operations/backup-and-migrations.md)。
+
+## 开发与维护
+
+常用命令：
+
+```powershell
+# 构建 React 前端
+npm.cmd --prefix frontend run build
+
+# 运行前端浏览器验收
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test_frontend_e2e.ps1
+
+# 查看检索评测接口和评测参数
+# 启动服务后访问 /docs 查看 FastAPI 接口文档
+
+# 创建知识库备份示例，实际路径按环境修改
+.\.venv\Scripts\python.exe scripts\knowledge_data.py --help
+
+# 查看数据库迁移脚本参数
+.\.venv\Scripts\python.exe scripts\migrate_database.py --help
+```
+
+更多项目资料：
+
+- [项目技术总览](docs/operations/project-technical-overview.html)
+- [项目开发报告](docs/project-development-report.md)
+- [技术面试指南](docs/interview-technical-guide.md)
+- [数据备份与数据库迁移](docs/operations/backup-and-migrations.md)
+
+## 项目许可
+
+本项目的上游许可证为 Apache License 2.0，详见 [`LICENSE.txt`](LICENSE.txt)。康尚品牌、图形标识及企业资料按其各自权利和授权使用。

@@ -1,115 +1,53 @@
-# Contributing to Kotaemon
+# 参与项目贡献
 
-Welcome 👋 to the Kotaemon project! We're thrilled that you're interested in contributing. Whether you're fixing bugs, adding new features, or improving documentation, your efforts are highly appreciated. This guide aims to help you get started with contributing to Kotaemon.
+感谢你关注“康尚知识问答助手”。欢迎提交问题反馈、修复缺陷、改进功能或补充中文文档。
 
-<a href="https://github.com/Cinnamon/kotaemon/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Cinnamon/kotaemon" />
-</a>
+## 贡献前请阅读
 
-### Table of Contents
+请先阅读[行为准则](./CODE_OF_CONDUCT.md)，并搜索现有议题，确认相同问题尚未提交。涉及安全、隐私或密钥泄露的问题，请先联系项目维护者，不要在公开议题中粘贴凭证或内部资料。
 
-1. [📖 Code of Conduct](#code-of-conduct)
-2. [🔁 Contributing via Pull Requests](#contributing-via-pull-requests)
-3. [📥 Opening an Issue](#-opening-an-issue)
-4. [📝 Commit Messages](#-commit-messages)
-5. [🧾 License](#-license)
+## 提交代码
 
-## 📖 Code of Conduct
+1. Fork 仓库并克隆到本地。
 
-Please review our [code of conduct](./CODE_OF_CONDUCT.md), which is in effect at all times. We expect everyone who contributes to this project to honor it.
-
-## 🔁 Contributing via Pull Requests
-
-1. [**Fork the repository**](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo): Click on the [Fork](https://github.com/Cinnamon/kotaemon/fork) button on the repository's page to create a copy of Kotaemon under your GitHub account.
-
-2. [**Clone your code**](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository): Clone your forked repository to your local machine.
-
-3. [**Create new branch**](https://docs.github.com/en/desktop/making-changes-in-a-branch/managing-branches-in-github-desktop): Create a new branch in your forked repo with a descriptive name that reflects your changes.
-
-```sh
-git checkout -b descriptive-name-for-your-changes
-```
-
-4. **Setup the development environment**: If you are working on the code, make sure to install the necessary dependencies for development
-
-```sh
-pip install -e "libs/kotaemon[dev]"
-```
-
-5. **Make your changes**: Ensure your code follows the project's coding style and passes all test cases.
-
-   - Check the coding style
-
-   ```sh
-   pre-commit run --all-files
+   ```bash
+   git clone https://github.com/shufu151/knowledge.git
+   cd knowledge
    ```
 
-   - Run the tests
+2. 基于 `main` 创建单独的工作分支。
 
-   ```sh
-   pytest libs/kotaemon/tests/
+   ```bash
+   git checkout -b fix/简短的问题说明
    ```
 
-6. [**Commit your changes**](https://docs.github.com/en/desktop/making-changes-in-a-branch/committing-and-reviewing-changes-to-your-project-in-github-desktop): Once you are done with your changes, add and commit them with clear messages.
+3. 按项目现有结构修改代码。前端代码位于 `frontend/src/`，Python 服务、接口和索引组件位于 `libs/ktem/` 与 `libs/kotaemon/`。
 
-```sh
-git add your_changes.py
-git commit -m "clear message described your changes."
-git push -u origin descriptive-name-for-your-changes
-```
+4. 运行与修改范围相关的检查。前端修改至少执行：
 
-7. [**Create a pull request**](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request): When you are satisfied with your changes, [submit a pull request](https://github.com/Cinnamon/kotaemon/compare) from your forked repository to Kotaemon repository. In the pull request, provide a clear description of your changes and any related issues. For the title of the pull request, please refer to our [commit messages convention](#-commit-messages).
+   ```powershell
+   npm.cmd --prefix frontend run build
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test_frontend_e2e.ps1
+   ```
 
-8. **Wait for reviews**: Wait for the maintainers to review your pull request. If everything is okay, your changes will be merged into the Kotaemon project.
+   Python 修改请运行对应测试或静态检查，并在提交说明中记录未能执行的检查及原因。
 
-### GitHub Actions CI Tests
+5. 提交清晰的 Git 记录并推送分支。
 
-All pull requests must pass the [GitHub Actions Continuous Integration (CI)](https://docs.github.com/en/actions/about-github-actions/about-continuous-integration-with-github-actions) tests before they can be merged. These tests include coding-style checks, PR title validation, unit tests, etc. to ensure that your changes meet the project's quality standards. Please review and fix any CI failures that arise.
+   ```bash
+   git add <修改的文件>
+   git commit -m "简要说明本次修改"
+   git push -u origin fix/简短的问题说明
+   ```
 
-## 📥 Opening an Issue
+6. 在 GitHub 上向 `shufu151/knowledge` 的 `main` 分支创建 Pull Request。描述问题背景、实现内容、验证方式及可能影响。界面或交互有变化时，请附上截图。
 
-Before [creating an issues](https://github.com/Cinnamon/kotaemon/issues/new/choose), search through existing issues to ensure you are not opening a duplicate. If you are reporting a bug or issue, please provide a reproducible example to help us quickly identify the problem.
+## 文档与配置
 
-## 📝 Commit Messages
+- 用户可见的介绍、帮助和错误提示优先使用简体中文。
+- 配置示例中只能填写占位值，不能提交真实 API Key、Cookie 密钥、用户资料或公司文档。
+- 涉及权限、索引或数据格式的修改，应说明其对私有文档、公开文档及既有数据的影响。
 
-### Overview
+## 提交内容许可
 
-We use [Angular convention](https://www.conventionalcommits.org/en/) for commit messages to maintain consistency and clarity in our project history. Please take a moment to familiarize yourself with this convention before making your first commit.
-
-_For the sake of simplicity, we use [squashing merge](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges#squash-and-merge-your-commits) with pull requests. Therefore, if you contribute via a pull request, just make sure your PR's title, instead of the whole commits, follows this convention._
-
-Commit format:
-
-```sh
-<gitmoji> <type>(<scope>): <subject>
-<BLANK LINE>
-<body>
-<BLANK LINE>
-<footer>
-```
-
-Examples:
-
-```sh
-docs(api): update api doc
-```
-
-### Commit types
-
-| Types      | Description                                                   |
-| :--------- | :------------------------------------------------------------ |
-| `feat`     | New features                                                  |
-| `fix`      | Bug fix                                                       |
-| `docs`     | Documentation only changes                                    |
-| `build`    | Changes that affect the build system or external dependencies |
-| `chore`    | Something that doesn’t fit the other types                    |
-| `ci`       | Changes to our CI configuration files and scripts             |
-| `perf`     | Improve performance                                           |
-| `refactor` | Refactor code                                                 |
-| `revert`   | Revert a previous commit                                      |
-| `style`    | Improve structure/format of the code                          |
-| `test`     | Add, update or pass tests                                     |
-
-## 🧾 License
-
-All contributions will be licensed under the project's license: [Apache License 2.0](https://github.com/Cinnamon/kotaemon/blob/main/LICENSE.txt).
+贡献内容按项目的 [Apache License 2.0](./LICENSE.txt) 发布。提交内容前，请确认你有权将其纳入该许可证。
