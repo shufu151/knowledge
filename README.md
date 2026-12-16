@@ -5,7 +5,7 @@
 
   <p>面向企业内部资料的知识检索、问答与报告参数核验系统。</p>
 
-  <p><a href="#快速开始">快速开始</a> · <a href="#功能介绍">功能介绍</a> · <a href="#系统架构">系统架构</a> · <a href="#数据与安全">数据与安全</a> · <a href="#开发说明">开发说明</a></p>
+  <p><a href="#快速开始">快速开始</a> · <a href="#功能介绍">功能介绍</a> · <a href="#系统架构">系统架构</a> · <a href="#数据与安全">数据与安全</a> · <a href="#开发与维护">开发说明</a></p>
 </div>
 
 ## 项目介绍
@@ -98,6 +98,8 @@ Copy-Item .env.example .env
 ```
 
 编辑 `.env` 中的 Qwen 配置：
+
+同时将 `KH_API_APP_DATA_PATH` 改为本机的持久化目录。示例文件中的 `E:/kotaemon-data/react` 是示例路径，未配置该变量时使用项目内的 `ktem_app_data/react`。
 
 ```dotenv
 QWEN_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1
