@@ -1,16 +1,14 @@
-"""Deterministic utilities and optional public web tools for agents."""
+"""Local tools for dates, arithmetic, unit conversion, and knowledge lookup."""
 
 import ast
 import operator
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import AnyStr, Optional, Type
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from decouple import config
 from pydantic import BaseModel, Field
 
-from kotaemon.base import BaseComponent, RetrievedDocument
 from .base import BaseTool, ToolException
 
 
@@ -20,7 +18,7 @@ class QueryArgs(BaseModel):
 
 class CurrentTimeTool(BaseTool):
     name: str = "current_time"
-    description: str = "获取当前日期、时间和星期。输入时区名称，默认 Asia/Shanghai。"
+    description: str = "\u83b7\u53d6\u5f53\u524d\u65e5\u671f\u3001\u65f6\u95f4\u548c\u661f\u671f\u3002\u9ed8\u8ba4\u4f7f\u7528 Asia/Shanghai\u3002"
     args_schema: Optional[Type[BaseModel]] = QueryArgs
 
     def _run_tool(self, query: AnyStr = "Asia/Shanghai") -> str:
@@ -28,23 +26,31 @@ class CurrentTimeTool(BaseTool):
         try:
             now = datetime.now(ZoneInfo(timezone))
         except (ZoneInfoNotFoundError, ValueError) as error:
-            raise ToolException("无法识别该时区，请使用 Asia/Shanghai 等 IANA 时区名称。") from error
-        weekday = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")[now.weekday()]
-        return f"{now:%Y-%m-%d %H:%M:%S} {timezone}，{weekday}"
+            raise ToolException("Unknown timezone. Use an IANA name such as Asia/Shanghai.") from error
+        weekday = ("\u661f\u671f\u4e00", "\u661f\u671f\u4e8c", "\u661f\u671f\u4e09", "\u661f\u671f\u56db", "\u661f\u671f\u4e94", "\u661f\u671f\u516d", "\u661f\u671f\u65e5")[now.weekday()]
+        return f"{now:%Y-%m-%d %H:%M:%S} {timezone}\uff0c{weekday}"
 
     @staticmethod
     def date_answer(query: str) -> str:
-        dates = re.findall(r"(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?!\d)", query)
-        if len(dates) >= 2 and any(word in query for word in ("相差", "间隔", "多少天", "days between")):
-            from datetime import date
-
-            first, second = (date.fromisoformat(item) for item in dates[:2])
-            return f"{abs((second - first).days)} 天"
-        if dates and any(word in query for word in ("星期几", "周几", "哪一天", "weekday")):
-            from datetime import date
-
-            value = date.fromisoformat(dates[0])
-            return ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")[value.weekday()]
+        dates = re.findall(r"(?<!\d)\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?!\d)", query)
+        parsed = [
+            date(*(int(part) for part in re.split(r"[-/.]", value)))
+            for value in dates[:2]
+        ]
+        if len(parsed) >= 2 and any(
+            term in query.lower()
+            for term in ("\u76f8\u5dee", "\u95f4\u9694", "\u591a\u5c11\u5929", "days between")
+        ):
+            return f"{abs((parsed[1] - parsed[0]).days)} \u5929"
+        if parsed and any(
+            term in query.lower()
+            for term in ("\u661f\u671f\u51e0", "\u5468\u51e0", "\u54ea\u4e00\u5929", "weekday")
+        ):
+            return (
+                "\u661f\u671f\u4e00", "\u661f\u671f\u4e8c", "\u661f\u671f\u4e09",
+                "\u661f\u671f\u56db", "\u661f\u671f\u4e94", "\u661f\u671f\u516d",
+                "\u661f\u671f\u65e5",
+            )[parsed[0].weekday()]
         return ""
 
 
@@ -58,7 +64,7 @@ _BINARY_OPERATORS = {
 }
 _UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 _MATH_EXPRESSION = re.compile(
-    r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:\s*[+*/×÷-]\s*[-+]?\d+(?:\.\d+)?)+(?![\w.])"
+    r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:\s*[+*/\u00d7\u00f7-]\s*[-+]?\d+(?:\.\d+)?)+(?![\w.])"
 )
 
 
@@ -71,23 +77,23 @@ def _calculate_node(node):
         left = _calculate_node(node.left)
         right = _calculate_node(node.right)
         if isinstance(node.op, ast.Pow) and abs(right) > 10:
-            raise ValueError("指数绝对值不能超过 10。")
+            raise ValueError("Exponent magnitude cannot exceed 10.")
         value = _BINARY_OPERATORS[type(node.op)](left, right)
         if abs(value) > 1e100:
-            raise ValueError("计算结果超出允许范围。")
+            raise ValueError("Calculation result is out of range.")
         return value
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
         return _UNARY_OPERATORS[type(node.op)](_calculate_node(node.operand))
-    raise ValueError("仅支持数字、括号和 + - * / % ** 运算符。")
+    raise ValueError("Only numbers, parentheses, and + - * / % ** are supported.")
 
 
 class CalculatorTool(BaseTool):
     name: str = "calculator"
-    description: str = "安全计算四则运算，或比较常见单位的数值与公差范围。"
+    description: str = "\u6267\u884c\u56db\u5219\u8fd0\u7b97\uff0c\u5e76\u6bd4\u8f83\u5e38\u7528\u7269\u7406\u5355\u4f4d\u3002"
     args_schema: Optional[Type[BaseModel]] = QueryArgs
 
     def _run_tool(self, query: AnyStr) -> str:
-        expression = str(query).strip().replace("×", "*").replace("÷", "/").replace("−", "-")
+        expression = str(query).strip().replace("\u00d7", "*").replace("\u00f7", "/").replace("\u2212", "-")
         if "=" in expression:
             left_text, right_text = expression.split("=", 1)
             try:
@@ -95,21 +101,105 @@ class CalculatorTool(BaseTool):
 
                 status, detail = _compare_values(
                     left_text.strip(),
-                    [{"value": right_text.strip(), "source": "计算器输入", "quote": right_text.strip()}],
+                    [{"value": right_text.strip(), "source": "calculator", "quote": right_text.strip()}],
                 )
-                return f"{status}：{detail}"
+                return f"{status}\uff1a{detail}"
             except (ImportError, ValueError):
                 pass
         try:
             tree = ast.parse(expression, mode="eval")
             return f"{_calculate_node(tree):g}"
         except (SyntaxError, TypeError, ValueError, ZeroDivisionError, OverflowError) as error:
-            raise ToolException(f"无法计算：{error}") from error
+            raise ToolException(f"Cannot calculate expression: {error}") from error
+
+
+_UNIT_DEFINITIONS = {
+    "kg": ("\u8d28\u91cf", 1000, "g"), "\u516c\u65a4": ("\u8d28\u91cf", 1000, "g"), "\u5343\u514b": ("\u8d28\u91cf", 1000, "g"),
+    "g": ("\u8d28\u91cf", 1, "g"), "\u514b": ("\u8d28\u91cf", 1, "g"), "mg": ("\u8d28\u91cf", 0.001, "g"), "\u6beb\u514b": ("\u8d28\u91cf", 0.001, "g"),
+    "m": ("\u957f\u5ea6", 1000, "mm"), "\u7c73": ("\u957f\u5ea6", 1000, "mm"), "cm": ("\u957f\u5ea6", 10, "mm"), "\u5398\u7c73": ("\u957f\u5ea6", 10, "mm"),
+    "mm": ("\u957f\u5ea6", 1, "mm"), "\u6beb\u7c73": ("\u957f\u5ea6", 1, "mm"), "inch": ("\u957f\u5ea6", 25.4, "mm"), "inches": ("\u957f\u5ea6", 25.4, "mm"), "\u82f1\u5bf8": ("\u957f\u5ea6", 25.4, "mm"),
+    "l": ("\u4f53\u79ef", 1000, "ml"), "\u5347": ("\u4f53\u79ef", 1000, "ml"), "ml": ("\u4f53\u79ef", 1, "ml"), "\u6beb\u5347": ("\u4f53\u79ef", 1, "ml"),
+    "mpa": ("\u538b\u529b", 1000, "kpa"), "kpa": ("\u538b\u529b", 1, "kpa"), "pa": ("\u538b\u529b", 0.001, "kpa"), "bar": ("\u538b\u529b", 100, "kpa"),
+}
+_UNIT_PATTERN = "|".join(sorted(map(re.escape, _UNIT_DEFINITIONS), key=len, reverse=True))
+_MEASUREMENT_PATTERN = re.compile(
+    rf"(?P<value>[+-]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_PATTERN})",
+    re.IGNORECASE,
+)
+
+
+def _convert_measurement(query: str) -> str | None:
+    match = _MEASUREMENT_PATTERN.search(query)
+    if not match:
+        return None
+    source_unit = match.group("unit").lower()
+    dimension, source_factor, _ = _UNIT_DEFINITIONS[source_unit]
+    remainder = query[match.end():].lower()
+    target_unit = next(
+        (
+            candidate
+            for candidate, definition in sorted(
+                _UNIT_DEFINITIONS.items(), key=lambda item: len(item[0]), reverse=True
+            )
+            if definition[0] == dimension
+            and re.search(rf"(?<![a-z]){re.escape(candidate)}(?![a-z])", remainder)
+        ),
+        None,
+    )
+    if target_unit is None or target_unit == source_unit:
+        return None
+    converted = float(match.group("value")) * source_factor / _UNIT_DEFINITIONS[target_unit][1]
+    value = f"{converted:.8f}".rstrip("0").rstrip(".")
+    return f"{match.group('value')} {source_unit} = {value} {target_unit}"
+
+
+def resolve_utility_query(query: str) -> str | None:
+    """Answer deterministic local queries before starting knowledge retrieval."""
+    normalized = query.strip().lower()
+    now = datetime.now(ZoneInfo("Asia/Shanghai"))
+    today_terms = ("\u4eca\u5929", "\u4eca\u65e5", "\u73b0\u5728\u51e0\u53f7", "\u5f53\u524d\u65e5\u671f", "today", "current date")
+    weekday_terms = ("\u661f\u671f\u51e0", "\u5468\u51e0", "\u793c\u62dc\u51e0", "weekday")
+    time_terms = ("\u73b0\u5728\u51e0\u70b9", "\u5f53\u524d\u65f6\u95f4", "\u73b0\u5728\u65f6\u95f4", "\u51e0\u70b9\u4e86", "what time", "current time")
+
+    if any(term in normalized for term in time_terms):
+        return CurrentTimeTool().run("Asia/Shanghai")
+
+    relative_day = -1 if any(term in normalized for term in ("\u6628\u5929", "\u6628\u65e5", "yesterday")) else (
+        1 if any(term in normalized for term in ("\u660e\u5929", "\u660e\u65e5", "tomorrow")) else 0
+    )
+    date_question = any(
+        term in normalized
+        for term in ("\u51e0\u53f7", "\u65e5\u671f", "today", "date")
+    ) or any(term in normalized for term in weekday_terms)
+    if relative_day and date_question:
+        target = now.date() + timedelta(days=relative_day)
+        weekday = ("\u661f\u671f\u4e00", "\u661f\u671f\u4e8c", "\u661f\u671f\u4e09", "\u661f\u671f\u56db", "\u661f\u671f\u4e94", "\u661f\u671f\u516d", "\u661f\u671f\u65e5")[target.weekday()]
+        return f"{target:%Y\u5e74%m\u6708%d\u65e5}\uff0c{weekday}"
+
+    asks_for_date = date_question
+    if any(term in normalized for term in today_terms) and asks_for_date:
+        weekday = ("\u661f\u671f\u4e00", "\u661f\u671f\u4e8c", "\u661f\u671f\u4e09", "\u661f\u671f\u56db", "\u661f\u671f\u4e94", "\u661f\u671f\u516d", "\u661f\u671f\u65e5")[now.weekday()]
+        return f"\u4eca\u5929\u662f {now:%Y\u5e74%m\u6708%d\u65e5}\uff0c{weekday}\u3002"
+
+    date_answer = CurrentTimeTool.date_answer(query)
+    if date_answer:
+        return date_answer
+
+    converted = _convert_measurement(query)
+    if converted and any(term in normalized for term in ("\u6362\u7b97", "\u7b49\u4e8e\u591a\u5c11", "\u662f\u591a\u5c11", "\u8f6c\u6362")):
+        return converted
+
+    arithmetic = _MATH_EXPRESSION.search(query)
+    explicit_calculation = any(term in normalized for term in ("\u8ba1\u7b97", "\u7b97\u4e00\u4e0b", "\u7b49\u4e8e\u591a\u5c11", "calculate"))
+    if arithmetic and (explicit_calculation or arithmetic.group() == query.strip().rstrip("\uff1f?\u3002")):
+        expression = arithmetic.group().replace("\u00d7", "*").replace("\u00f7", "/")
+        return str(CalculatorTool().run(expression))
+    return None
 
 
 class SpecificationLookupTool(BaseTool):
     name: str = "specification_lookup"
-    description: str = "按产品型号和参数名检索当前用户有权访问的知识库，返回规格表依据及来源。"
+    description: str = "\u6309\u4ea7\u54c1\u578b\u53f7\u548c\u53c2\u6570\u540d\u68c0\u7d22\u5f53\u524d\u7528\u6237\u53ef\u8bbf\u95ee\u7684\u77e5\u8bc6\u5e93\uff0c\u8fd4\u56de\u4f9d\u636e\u53ca\u6765\u6e90\u3002"
     args_schema: Optional[Type[BaseModel]] = QueryArgs
     retrievers: list = []
 
@@ -117,189 +207,8 @@ class SpecificationLookupTool(BaseTool):
         results = []
         for retriever in self.retrievers:
             for document in retriever(text=str(query), top_k=5):
-                source = document.metadata.get("file_name", "知识库文档")
+                source = document.metadata.get("file_name", "\u77e5\u8bc6\u5e93\u6587\u6863")
                 page = document.metadata.get("page_label")
                 excerpt = document.metadata.get("window", document.text or "")
-                results.append(f"来源：{source}" + (f"（第 {page} 页）" if page else "") + f"\n{excerpt}")
-        return "\n\n".join(dict.fromkeys(results)) or "知识库中没有找到对应参数依据。"
-
-
-class PublicWebSearchTool(BaseTool):
-    name: str = "public_web_search"
-    description: str = "仅使用用户当前问题中的公开查询词进行网页搜索，返回网页摘要和来源网址。不得发送知识库片段或上传文件内容。"
-    args_schema: Optional[Type[BaseModel]] = QueryArgs
-
-    def _run_tool(self, query: AnyStr) -> str:
-        api_key = config("TAVILY_API_KEY", default="").strip()
-        if not api_key:
-            raise ToolException("尚未配置 TAVILY_API_KEY，联网搜索不可用。")
-        try:
-            import httpx
-
-            response = httpx.post(
-                "https://api.tavily.com/search",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={"query": str(query), "search_depth": "basic", "max_results": 5, "include_raw_content": True},
-                timeout=20,
-            )
-            response.raise_for_status()
-            results = response.json().get("results", [])
-        except Exception as error:
-            raise ToolException("网页搜索服务暂时不可用。") from error
-        return "\n\n".join(
-            f"标题：{item.get('title', '')}\n来源：{item.get('url', '')}\n"
-            f"摘要：{item.get('raw_content') or item.get('content', '')}"
-            for item in results
-            if item.get("url")
-        ) or "网页搜索没有找到结果。"
-
-
-class WebPageReadTool(BaseTool):
-    name: str = "webpage_read"
-    description: str = "读取用户提供的公开网页 URL，返回正文和来源。只允许 HTTP 或 HTTPS 公网地址。"
-    args_schema: Optional[Type[BaseModel]] = QueryArgs
-
-    def _run_tool(self, query: AnyStr) -> str:
-        import ipaddress
-        from urllib.parse import urlparse
-
-        url = str(query).strip()
-        parsed = urlparse(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username:
-            raise ToolException("请提供有效的 HTTP 或 HTTPS 网页地址。")
-        if parsed.port not in {None, 80, 443}:
-            raise ToolException("网页地址只能使用标准 HTTP 或 HTTPS 端口。")
-        try:
-            import socket
-
-            addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
-            if not addresses or any(not ipaddress.ip_address(item[4][0]).is_global for item in addresses):
-                raise ToolException("不允许读取本机、内网或非公网地址。")
-            api_key = config("TAVILY_API_KEY", default="").strip()
-            if api_key:
-                import httpx
-
-                response = httpx.post(
-                    "https://api.tavily.com/extract",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={"urls": [url], "format": "markdown"},
-                    timeout=25,
-                )
-                response.raise_for_status()
-                results = response.json().get("results", [])
-                content = results[0].get("raw_content", "") if results else ""
-            else:
-                import httpx
-                from bs4 import BeautifulSoup
-
-                response = httpx.get(url, follow_redirects=False, timeout=15)
-                response.raise_for_status()
-                soup = BeautifulSoup(response.text, "html.parser")
-                for element in soup(["script", "style", "nav", "footer", "header"]):
-                    element.decompose()
-                content = soup.get_text(" ", strip=True)
-        except ToolException:
-            raise
-        except Exception as error:
-            raise ToolException("无法读取该网页。") from error
-        content = content[:12000]
-        return f"来源：{url}\n{content}" if content else "网页中没有读取到正文。"
-
-
-class UtilityRetriever(BaseComponent):
-    """Expose deterministic date and arithmetic results to every chat mode."""
-
-    def run(self, text: str, *args, **kwargs) -> list[RetrievedDocument]:
-        query = str(text)
-        result = ""
-        date_intent = any(word in query.lower() for word in (
-            "现在几点", "当前时间", "现在时间", "今天几号", "今天日期",
-            "星期几", "周几", "相差几天", "间隔多少天", "days between", "current time",
-        ))
-        if date_intent:
-            result = CurrentTimeTool.date_answer(query)
-            if not result:
-                if not any(word in query.lower() for word in (
-                    "现在", "今天", "当前", "current time", "current date",
-                )):
-                    return []
-                timezone = "Asia/Shanghai"
-                result = CurrentTimeTool().run(timezone)
-        else:
-            arithmetic = _MATH_EXPRESSION.search(query)
-            explicit_calculation = any(
-                phrase in query for phrase in ("计算", "等于多少", "calculate")
-            )
-            if arithmetic and (explicit_calculation or arithmetic.group() == query.strip().rstrip("？?。")):
-                result = CalculatorTool().run(arithmetic.group().replace("×", "*").replace("÷", "/"))
-            elif "=" in query:
-                quantities = re.findall(
-                    r"[-+]?\d+(?:[.,]\d+)?\s*(?:英寸|inches|inch|转/分|rpm|mpa|kpa|bar|kg|公斤|千克|mg|毫克|ml|毫升|mm|毫米|cm|厘米|pa|g|克|m|米|l|升|°c|℃|c|v|伏|w|瓦|a|%)?",
-                    query,
-                    re.IGNORECASE,
-                )
-                if len(quantities) >= 2:
-                    result = CalculatorTool().run(" = ".join(quantities[:2]))
-        if not result:
-            return []
-        return [RetrievedDocument(
-            text=f"确定性计算结果：{result}",
-            metadata={
-                "file_name": "时间与计算工具",
-                "type": "tool",
-                "retrieval_evidence": {
-                    "source": "时间与计算工具",
-                    "excerpt": f"确定性计算结果：{result}",
-                },
-            },
-        )]
-
-
-class PublicWebRetriever(BaseComponent):
-    """Search the public web using only the current user question."""
-
-    def run(self, text: str, *args, **kwargs) -> list[RetrievedDocument]:
-        api_key = config("TAVILY_API_KEY", default="").strip()
-        if not api_key:
-            raise ToolException("联网搜索未启用：管理员尚未配置 TAVILY_API_KEY。")
-        try:
-            import httpx
-
-            response = httpx.post(
-                "https://api.tavily.com/search",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={"query": str(text), "search_depth": "basic", "max_results": 5},
-                timeout=20,
-            )
-            response.raise_for_status()
-            results = response.json().get("results", [])
-        except Exception as error:
-            raise ToolException("网页搜索服务暂时不可用。") from error
-        documents = []
-        for item in results:
-            url = item.get("url")
-            if not url:
-                continue
-            excerpt = str(item.get("content", ""))[:6000]
-            documents.append(RetrievedDocument(
-                text=f"{item.get('title', '')}\n{excerpt}",
-                metadata={
-                    "file_name": item.get("title") or url,
-                    "type": "web",
-                    "retrieval_evidence": {
-                        "source": item.get("title") or url,
-                        "url": url,
-                        "excerpt": excerpt,
-                    },
-                },
-            ))
-        return documents
-
-
-class StaticResultsRetriever(BaseComponent):
-    """Give pre-fetched public sources to the RAG pipeline without new queries."""
-
-    documents: list[RetrievedDocument] = []
-
-    def run(self, text: str, *args, **kwargs) -> list[RetrievedDocument]:
-        return self.documents
+                results.append(f"\u6765\u6e90\uff1a{source}" + (f"\uff08\u7b2c {page} \u9875\uff09" if page else "") + f"\n{excerpt}")
+        return "\n\n".join(dict.fromkeys(results)) or "\u77e5\u8bc6\u5e93\u4e2d\u6ca1\u6709\u627e\u5230\u5bf9\u5e94\u53c2\u6570\u4f9d\u636e\u3002"

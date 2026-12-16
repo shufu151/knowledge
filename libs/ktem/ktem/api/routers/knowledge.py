@@ -1,13 +1,16 @@
-import logging
+﻿import logging
 import tempfile
-import threading
+import shutil
 import uuid
 from pathlib import Path, PureWindowsPath
+from hashlib import sha256
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from decouple import config
 from sqlalchemy import select
 from sqlmodel import Session
+from theflow.settings import settings as flowsettings
 
 from ktem.db.engine import engine
 from ktem.db.models import User
@@ -21,11 +24,24 @@ from ..dependencies import current_user
 from ..schemas import VisibilityUpdate
 from ..services.common import app_settings_for_user, file_index, primary_file_index
 from ..schemas import FileRename
+from .. import task_store
 
 router = APIRouter(prefix="/indexes", tags=["knowledge"])
 logger = logging.getLogger(__name__)
-_upload_jobs: dict[str, dict] = {}
-_upload_jobs_lock = threading.Lock()
+
+
+def _source_indexed_chunks(index, source_id: str) -> tuple[set[str], set[str]]:
+    Index = index._resources["Index"]
+    with Session(engine) as session:
+        relations = session.execute(
+            select(Index.target_id, Index.relation_type).where(
+                Index.source_id == source_id,
+                Index.relation_type.in_(("document", "vector")),
+            )
+        ).all()
+    document_ids = {target_id for target_id, kind in relations if kind == "document"}
+    vector_ids = {target_id for target_id, kind in relations if kind == "vector"}
+    return document_ids, vector_ids
 
 
 def _application():
@@ -83,25 +99,94 @@ def list_files(index_id: int, user=Depends(current_user)):
 
 
 def _run_upload_job(job_id: str, index_id: int, owner_id: str, visibility: str, paths: list[Path]):
-    application = _application()
-    index = file_index(application, index_id)
-    settings = app_settings_for_user(application, owner_id)
+    task = task_store.get(job_id, owner_id, "upload")
+    if task is None:
+        logger.error("Upload task %s disappeared before execution", job_id)
+        return
+    job = task["payload"]
+    paths = [Path(path) for path in job["staged_paths"]]
+    visibility = job["visibility"]
+    job["status"] = "indexing"
+    task_store.update(job_id, owner_id, "running", job)
+    try:
+        application = _application()
+        index = file_index(application, index_id)
+        settings = app_settings_for_user(application, owner_id)
+    except Exception as error:
+        logger.exception("Could not initialize upload job %s", job_id)
+        job.update({"status": "failed", "error": str(error)})
+        task_store.update(job_id, owner_id, "failed", job)
+        return
     completed = 0
     for path in paths:
         try:
             indexing = index.get_indexing_pipeline(settings, owner_id)
             worker = indexing.route(path)
-            if worker.get_id_if_exists(path):
-                result = {"name": path.name, "status": "failed", "error": "知识库中已存在同名文件。"}
+            existing_id = worker.get_id_if_exists(path)
+            if existing_id:
+                with path.open("rb") as source_file:
+                    staged_hash = sha256(source_file.read()).hexdigest()
+                Source = index._resources["Source"]
+                with Session(engine) as session:
+                    existing = session.get(Source, existing_id)
+                    same_upload = (
+                        existing
+                        and existing.path == staged_hash
+                        and existing.user == owner_id
+                    )
+                    document_ids, vector_ids = _source_indexed_chunks(index, existing_id)
+                    complete = same_upload and bool(document_ids) and document_ids == vector_ids
+                    partial_path = existing.path if same_upload else None
+                    if complete:
+                        note = dict(existing.note or {})
+                        note["visibility"] = visibility
+                        existing.note = note
+                        session.add(existing)
+                        session.commit()
+                        result = {
+                            "name": path.name,
+                            "id": existing_id,
+                            "status": "complete",
+                            "visibility": visibility,
+                        }
+                    elif same_upload:
+                        result = None
+                    else:
+                        result = {
+                            "name": path.name,
+                            "status": "failed",
+                            "error": "知识库中已存在同名文件。",
+                        }
+                if same_upload and not complete:
+                    worker.delete_file(existing_id)
+                    stored = (
+                        index._resources["FileStoragePath"] / partial_path
+                    ).resolve()
+                    if stored.parent == index._resources["FileStoragePath"].resolve():
+                        stored.unlink(missing_ok=True)
+                    if document_ids:
+                        vector_store = index._resources["VectorStore"]
+                        try:
+                            vector_store.delete(list(document_ids))
+                        except Exception:
+                            logger.warning(
+                                "Could not remove incomplete vector records for %s",
+                                existing_id,
+                                exc_info=True,
+                            )
+                    existing_id = None
+                if existing_id is None:
+                    result = None
             else:
+                result = None
+            if result is None:
                 events = indexing.stream(path, reindex=False)
                 while True:
                     try:
                         next(events)
-                        with _upload_jobs_lock:
-                            job = _upload_jobs[job_id]
-                            current = next(item for item in job["files"] if item["name"] == path.name)
-                            current["stage"] = "indexing"
+                        current = next(item for item in job["files"] if item["name"] == path.name)
+                        current["stage"] = "indexing"
+                        task_store.update(job_id, owner_id, "running", job)
                     except StopIteration as finished:
                         file_ids, errors, _ = finished.value
                         file_id = next((item for item in file_ids if item), None)
@@ -139,24 +224,27 @@ def _run_upload_job(job_id: str, index_id: int, owner_id: str, visibility: str, 
             logger.exception("Failed to index uploaded file %s", path.name)
             result = {"name": path.name, "status": "failed", "error": str(error)}
         completed += 1
-        with _upload_jobs_lock:
-            job = _upload_jobs[job_id]
-            for position, item in enumerate(job["files"]):
-                if item["name"] == path.name:
-                    job["files"][position] = result
-                    break
-            job["progress"] = int(completed * 100 / len(paths))
-    with _upload_jobs_lock:
-        _upload_jobs[job_id]["status"] = "complete"
-    for path in paths:
-        path.unlink(missing_ok=True)
-        path.parent.rmdir()
+        for position, item in enumerate(job["files"]):
+            if item["name"] == path.name:
+                job["files"][position] = result
+                break
+        job["progress"] = int(completed * 100 / len(paths))
+        task_store.update(job_id, owner_id, "running", job)
+    has_failures = any(item.get("status") == "failed" for item in job["files"])
+    job["status"] = "failed" if has_failures else "complete"
+    if has_failures:
+        job["error"] = "部分文件索引失败，可重新处理失败任务。"
+    task_store.update(job_id, owner_id, job["status"], job)
+    if not has_failures:
+        for path in paths:
+            path.unlink(missing_ok=True)
+        if paths:
+            shutil.rmtree(paths[0].parent, ignore_errors=True)
 
 
 @router.post("/{index_id}/files/batch", status_code=202)
 def upload_files_batch(
     index_id: int,
-    background_tasks: BackgroundTasks,
     uploads: list[UploadFile] = File(...),
     visibility: str = Query(default="private", pattern="^(private|public)$"),
     upload_intent: str | None = Header(default=None, alias="X-Upload-Intent"),
@@ -167,26 +255,27 @@ def upload_files_batch(
         raise HTTPException(409, "请刷新页面。新增知识库文档请使用知识库页面的上传入口。")
     if not uploads:
         raise HTTPException(422, "请选择要上传的文件。")
-    if len(uploads) > 50:
-        raise HTTPException(413, "单次最多上传 50 个文件。")
+    max_batch_files = config("KH_MAX_UPLOAD_FILES_PER_BATCH", default=50, cast=int)
+    if len(uploads) > max_batch_files:
+        raise HTTPException(413, f"单次最多上传 {max_batch_files} 个文件。")
     index = file_index(_application(), index_id)
     supported = _allowed_suffixes(index)
     max_size = int(index.config.get("max_file_size", 1000)) * 1024 * 1024
     batch_id = uuid.uuid4().hex
     staged_paths = []
-    staged_dirs = []
+    staged_dir = Path(flowsettings.KH_USER_DATA_DIR) / "api_upload_jobs" / batch_id
+    staged_dirs = [staged_dir]
     filenames = [PureWindowsPath(upload.filename or "").name for upload in uploads]
     if len({name.casefold() for name in filenames}) != len(filenames):
         raise HTTPException(422, "同一批次不能包含重名文件。")
     try:
+        staged_dir.mkdir(parents=True, exist_ok=False)
         for upload in uploads:
             filename = PureWindowsPath(upload.filename or "").name
             suffix = Path(filename).suffix.lower()
             if not suffix or suffix not in supported or any(char in filename for char in ':*?"<>|'):
                 raise HTTPException(415, f"不支持文件类型：{filename}")
-            folder = tempfile.TemporaryDirectory()
-            staged_dirs.append(folder)
-            target = Path(folder.name) / filename
+            target = staged_dir / filename
             size = 0
             with target.open("xb") as output:
                 while chunk := upload.file.read(1024 * 1024):
@@ -195,20 +284,17 @@ def upload_files_batch(
                         raise HTTPException(413, f"文件超过知识库大小限制：{filename}")
                     output.write(chunk)
             staged_paths.append(target)
-        with _upload_jobs_lock:
-            _upload_jobs[batch_id] = {
-                "id": batch_id,
+        batch_id = task_store.create("upload", user.id, {
                 "index_id": index_id,
-                "status": "indexing",
+                "status": "queued",
                 "progress": 0,
+                "visibility": visibility,
+                "staged_paths": [str(path.resolve()) for path in staged_paths],
                 "files": [{"name": path.name, "status": "indexing", "stage": "queued"} for path in staged_paths],
-                "owner_id": user.id,
-                "staged_dirs": staged_dirs,
-            }
-        background_tasks.add_task(_run_upload_job, batch_id, index_id, user.id, visibility, staged_paths)
+            })
     except Exception:
         for folder in staged_dirs:
-            folder.cleanup()
+            shutil.rmtree(folder, ignore_errors=True)
         raise
     finally:
         for upload in uploads:
@@ -218,11 +304,54 @@ def upload_files_batch(
 
 @router.get("/{index_id}/jobs/{job_id}")
 def upload_job_status(index_id: int, job_id: str, user=Depends(current_user)):
-    with _upload_jobs_lock:
-        job = _upload_jobs.get(job_id)
-        if job is None or job["owner_id"] != user.id or job["index_id"] != index_id:
-            raise HTTPException(404, "找不到上传任务。")
-        return {key: value for key, value in job.items() if key not in {"owner_id", "staged_dirs"}}
+    job = task_store.get(job_id, user.id, "upload")
+    if job is None or job["payload"].get("index_id") != index_id:
+        raise HTTPException(404, "找不到上传任务。")
+    payload = dict(job["payload"])
+    payload.pop("staged_paths", None)
+    payload["state"] = job["state"]
+    return payload
+
+
+@router.get("/{index_id}/jobs")
+def list_upload_jobs(index_id: int, user=Depends(current_user)):
+    jobs = task_store.list_for_owner(user.id, "upload")
+    return [
+        {
+            "id": task["id"],
+            "state": task["state"],
+            **{key: value for key, value in task["payload"].items()
+               if key not in {"staged_paths", "index_id", "visibility"}},
+        }
+        for task in jobs
+        if task["payload"].get("index_id") == index_id
+    ]
+
+
+@router.post("/{index_id}/jobs/{job_id}/retry", status_code=202)
+def retry_upload_job(index_id: int, job_id: str, user=Depends(current_user)):
+    task = task_store.get(job_id, user.id, "upload")
+    if task is None or task["payload"].get("index_id") != index_id:
+        raise HTTPException(404, "找不到上传任务。")
+    payload = task["payload"]
+    if task["state"] not in {"interrupted", "failed"}:
+        raise HTTPException(409, "只有中断或失败的任务可以重新提交。")
+    upload_root = (Path(flowsettings.KH_USER_DATA_DIR) / "api_upload_jobs").resolve()
+    paths = [Path(path).resolve() for path in payload.get("staged_paths", [])]
+    if not paths or any(
+        not path.is_file()
+        or upload_root not in path.parents
+        or path.parent.parent != upload_root
+        for path in paths
+    ):
+        raise HTTPException(410, "临时上传文件已不存在，请重新上传。")
+    payload["progress"] = 0
+    payload["status"] = "queued"
+    payload["files"] = [{"name": path.name, "status": "indexing", "stage": "queued"} for path in paths]
+    payload.pop("error", None)
+    payload.pop("interrupted_at_stage", None)
+    task_store.update(job_id, user.id, "queued", payload)
+    return {"id": job_id, "status": "queued"}
 
 
 @router.post("/{index_id}/files", status_code=201)
@@ -311,8 +440,6 @@ def download_file(index_id: int, file_id: str, user=Depends(current_user)):
     if path.parent != root or not path.is_file():
         raise HTTPException(status_code=404, detail="文件索引仍存在，但原始文件副本已丢失。请重新上传原文件以恢复下载和共享。")
     return FileResponse(path, filename=source.name, media_type="application/octet-stream")
-
-
 @router.patch("/{index_id}/files/{file_id}/name")
 def rename_file(index_id: int, file_id: str, payload: FileRename, user=Depends(current_user)):
     index = file_index(_application(), index_id)

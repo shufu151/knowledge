@@ -1,29 +1,71 @@
 from copy import deepcopy
 from datetime import datetime
+import logging
+from pathlib import Path
 import re
 
 from fastapi import HTTPException
-from decouple import config
 from sqlalchemy import select
 from sqlmodel import Session
 from tzlocal import get_localzone
 
 from ktem.components import reasonings
-from kotaemon.agents.tools.assistant_tools import (
-    PublicWebRetriever,
-    StaticResultsRetriever,
-    UtilityRetriever,
-    WebPageReadTool,
-)
+from kotaemon.agents.tools.assistant_tools import resolve_utility_query
 from ktem.db.engine import engine
 from ktem.db.models import Conversation
 from ktem.index.file.access import list_accessible_sources
 from ktem.index.file import FileIndex
 from ktem.llms.manager import llms
 from ktem.rerankings.manager import reranking_models_manager
-from kotaemon.base import RetrievedDocument
+from kotaemon.base import BaseComponent, RetrievedDocument
 
 from .common import app_settings_for_user, primary_file_index
+from .document_review import get_review_job
+
+logger = logging.getLogger(__name__)
+
+
+class TemporaryAttachmentRetriever(BaseComponent):
+    name: str
+    segments: list[dict]
+
+    @staticmethod
+    def _terms(value: str) -> set[str]:
+        terms = set(re.findall(r"[a-z0-9_.-]+", value.lower()))
+        for group in re.findall(r"[\u3400-\u9fff]+", value):
+            for size in range(2, min(8, len(group)) + 1):
+                terms.update(group[start:start + size] for start in range(len(group) - size + 1))
+        return terms
+
+    def run(self, text: str, *args, **kwargs) -> list[RetrievedDocument]:
+        query_terms = self._terms(text)
+        candidates = []
+        for position, segment in enumerate(self.segments):
+            content = str(segment.get("text", "")).strip()
+            if not content:
+                continue
+            terms = self._terms(content)
+            score = len(query_terms & terms)
+            if re.search(r"\d", content):
+                score += 1
+            candidates.append((score, position, segment, content))
+        candidates.sort(key=lambda item: (-item[0], item[1]))
+        documents = []
+        for _, _, segment, content in candidates[:12]:
+            metadata = {
+                "file_name": "本次附件：" + self.name,
+                "type": "temporary_attachment",
+            }
+            page = segment.get("page_index")
+            if page is not None:
+                metadata["page_label"] = str(page + 1)
+            documents.append(
+                RetrievedDocument(
+                    text=f"【待核对临时文件，不是标准依据】\n{content[:1800]}",
+                    metadata=metadata,
+                )
+            )
+        return documents
 
 
 def _structured_evidence(metadata: dict, question: str) -> dict | None:
@@ -117,6 +159,41 @@ def _build_retrievers(application, settings, user, filters):
     return retrievers
 
 
+def _should_search_knowledge(model_id: str, message: str, history: list) -> bool:
+    """Ask the selected model whether this turn needs private knowledge retrieval."""
+    recent_history = history[-3:]
+    history_text = "\\n".join(
+        f"User: {str(turn[0])[:500]}\\nAssistant: {str(turn[1])[:500]}"
+        for turn in recent_history
+        if isinstance(turn, (list, tuple)) and len(turn) >= 2
+    )
+    prompt = (
+        "Decide whether answering the user's message requires searching the user's "
+        "private company knowledge base. Reply with SEARCH when the answer depends "
+        "on internal company information, product specifications, uploaded documents, "
+        "device instructions, or specific facts from the conversation history. Reply "
+        "with DIRECT for general knowledge, small talk, or writing requests that do "
+        "not need private company material. The local tools already handle current "
+        "date, time, basic arithmetic, and unit conversion. Use the history to resolve "
+        "follow-up questions. Reply with exactly SEARCH or DIRECT.\\n"
+        f"Conversation history:\\n{history_text or 'None'}\\n"
+        f"User message: {message}"
+    )
+    try:
+        model = llms.get(model_id)
+        response = model(prompt)
+        decision = str(
+            getattr(response, "content", "") or getattr(response, "text", "")
+        ).strip().upper()
+        if decision.startswith("DIRECT"):
+            return False
+        if decision.startswith("SEARCH"):
+            return True
+    except Exception:
+        logger.exception("Knowledge retrieval routing failed; using knowledge retrieval.")
+    return True
+
+
 def stream_chat(application, user, conversation_id: str, payload, filters=None):
     filters = filters or payload
     settings = app_settings_for_user(application, user.id)
@@ -165,73 +242,95 @@ def stream_chat(application, user, conversation_id: str, payload, filters=None):
         if index:
             settings[f"index.options.{index.id}.reranking"] = reranking_model
 
-    retrievers = _build_retrievers(application, settings, user, filters)
-    retrievers.append(UtilityRetriever())
-    if filters.web_search:
-        if not config("TAVILY_API_KEY", default="").strip():
-            raise HTTPException(status_code=503, detail="联网搜索尚未配置，请联系管理员。")
-        public_documents = PublicWebRetriever().run(payload.message)
-        if public_documents:
-            retrievers.append(StaticResultsRetriever(documents=public_documents))
-    if filters.web_urls:
-        public_pages = []
-        for url in filters.web_urls:
-            page_content = WebPageReadTool().run(url)
-            public_pages.append(RetrievedDocument(
-                text=page_content,
-                metadata={
-                    "file_name": url,
-                    "type": "web",
-                    "retrieval_evidence": {
-                        "source": url,
-                        "url": url,
-                        "excerpt": page_content[:6000],
-                    },
-                },
-            ))
-        retrievers.append(StaticResultsRetriever(documents=public_pages))
-        if reasoning_id in {"ReAct", "ReWOO"}:
-            tool_key = f"reasoning.options.{reasoning_id}.tools"
-            enabled_tools = list(settings.get(tool_key, []))
-            for tool_name in ("CurrentTime", "Calculator", "SpecificationLookup", "WebPageRead"):
-                if tool_name not in enabled_tools:
-                    enabled_tools.append(tool_name)
-            settings[tool_key] = enabled_tools
+    temporary_job = None
+    if payload.review_id:
+        temporary_job = get_review_job(payload.review_id, user.id)
+        if temporary_job is None:
+            raise HTTPException(status_code=404, detail="临时附件不存在，或已超过保留时间。")
+        if not temporary_job.get("segments"):
+            raise HTTPException(status_code=409, detail="临时附件仍在解析，请稍后再发送问题。")
+    retrieval_filters = filters
+    if temporary_job and temporary_job.get("knowledge_file_ids"):
+        retrieval_filters = filters.model_copy(
+            update={
+                "scope": "select",
+                "file_ids": temporary_job["knowledge_file_ids"],
+            }
+        )
+
+    utility_answer = None if temporary_job else resolve_utility_query(payload.message)
+    if utility_answer is not None:
+        retrievers = []
     elif reasoning_id in {"ReAct", "ReWOO"}:
+        # These agents inspect their registered tools and decide whether to call
+        # SearchDoc for this turn.
+        retrievers = _build_retrievers(application, settings, user, retrieval_filters)
+    elif temporary_job or _should_search_knowledge(model_id, payload.message, history):
+        retrievers = _build_retrievers(application, settings, user, retrieval_filters)
+    else:
+        retrievers = []
+    if temporary_job:
+        retrievers.append(
+            TemporaryAttachmentRetriever(
+                name=temporary_job["name"],
+                segments=temporary_job["segments"],
+            )
+        )
+    if temporary_job:
+        message_attachments = deepcopy(conversation_data.get("message_attachments", {}))
+        message_attachments[str(len(history))] = {
+            "name": temporary_job["name"],
+            "review_id": temporary_job["id"],
+            "is_image": Path(temporary_job["source_path"]).suffix.lower()
+            in {".png", ".jpg", ".jpeg", ".webp"},
+        }
+    else:
+        message_attachments = conversation_data.get("message_attachments", {})
+    if reasoning_id in {"ReAct", "ReWOO"}:
         tool_key = f"reasoning.options.{reasoning_id}.tools"
         enabled_tools = list(settings.get(tool_key, []))
-        for tool_name in ("CurrentTime", "Calculator", "SpecificationLookup", "WebPageRead"):
+        for tool_name in ("CurrentTime", "Calculator", "SpecificationLookup"):
             if tool_name not in enabled_tools:
                 enabled_tools.append(tool_name)
         settings[tool_key] = enabled_tools
     pipeline_state = {
         "app": deepcopy(saved_state.get("app", {"regen": False})),
         "pipeline": deepcopy(saved_state.get(reasoning_id, {})),
+        "user_id": user.id,
+        "conversation_id": conversation_id,
     }
-    pipeline = reasoning_class.get_pipeline(settings, pipeline_state, retrievers)
+    pipeline = (
+        reasoning_class.get_pipeline(settings, pipeline_state, retrievers)
+        if utility_answer is None
+        else None
+    )
     answer_parts = []
     cited_evidence = []
     retrieved_evidence = []
     try:
-        for response in pipeline.stream(payload.message, conversation_id, history):
-            if response is None or response.channel is None:
-                continue
-            if response.channel == "chat" and response.content:
-                token = str(response.content)
-                answer_parts.append(token)
-                yield {"event": "token", "data": token}
-            elif response.channel == "info" and response.content and citation != "off":
-                evidence_item = _structured_evidence(
-                    getattr(response, "metadata", {}) or {}, payload.message
-                )
-                if evidence_item:
-                    target = (
-                        retrieved_evidence
-                        if evidence_item["kind"] == "retrieved"
-                        else cited_evidence
+        if utility_answer is not None:
+            answer_parts.append(utility_answer)
+            yield {"event": "token", "data": utility_answer}
+        else:
+            for response in pipeline.stream(payload.message, conversation_id, history):
+                if response is None or response.channel is None:
+                    continue
+                if response.channel == "chat" and response.content:
+                    token = str(response.content)
+                    answer_parts.append(token)
+                    yield {"event": "token", "data": token}
+                elif response.channel == "info" and response.content and citation != "off":
+                    evidence_item = _structured_evidence(
+                        getattr(response, "metadata", {}) or {}, payload.message
                     )
-                    if evidence_item not in target:
-                        target.append(evidence_item)
+                    if evidence_item:
+                        target = (
+                            retrieved_evidence
+                            if evidence_item["kind"] == "retrieved"
+                            else cited_evidence
+                        )
+                        if evidence_item not in target:
+                            target.append(evidence_item)
     except Exception as error:
         raise HTTPException(status_code=502, detail=f"模型推理失败：{error}") from error
 
@@ -267,6 +366,7 @@ def stream_chat(application, user, conversation_id: str, payload, filters=None):
             conversation.name = payload.message[:60]
         conversation_data.update(
             messages=messages,
+            message_attachments=message_attachments,
             selected=selected,
             retrieval_messages=retrieval_messages,
             plot_history=list(conversation_data.get("plot_history", [])) + [None],

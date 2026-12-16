@@ -77,7 +77,17 @@ def dev_settings():
     return file_extractors, chunk_size, chunk_overlap
 
 
-_default_token_func = tiktoken.encoding_for_model("gpt-3.5-turbo").encode
+def _default_token_func(value: str) -> list[int]:
+    """Tokenize without making application startup depend on a network fetch.
+
+    tiktoken can download the model vocabulary on first use. The indexer only
+    needs an approximate token count for fallback metadata, so use a local
+    character based approximation when that vocabulary is unavailable.
+    """
+    try:
+        return tiktoken.encoding_for_model("gpt-3.5-turbo").encode(value)
+    except Exception:
+        return list(value)
 
 
 class DocumentRetrievalPipeline(BaseFileIndexRetriever):
@@ -337,7 +347,9 @@ class IndexPipeline(BaseComponent):
 
     loader: BaseReader
     splitter: BaseSplitter | None
-    chunk_batch_size: int = 200
+    # Providers such as DashScope reject embedding requests with more than 20
+    # inputs. Keep the safe default and allow deployments to lower it further.
+    chunk_batch_size: int = config("KH_EMBEDDING_BATCH_SIZE", default=20, cast=int)
 
     Source = Param(help="The SQLAlchemy Source table")
     Index = Param(help="The SQLAlchemy Index table")

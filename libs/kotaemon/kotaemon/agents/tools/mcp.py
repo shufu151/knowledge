@@ -310,10 +310,17 @@ class MCPTool(BaseTool):
 
     # The original MCP tool name (on the server)
     mcp_tool_name: str = ""
+    timeout_seconds: float = 30
 
     def _run_tool(self, *args: Any, **kwargs: Any) -> str:
         """Invoke the MCP tool by establishing a session."""
-        return _run_async(self._arun_tool(*args, **kwargs))
+        import anyio
+
+        async def bounded_call():
+            with anyio.fail_after(self.timeout_seconds):
+                return await self._arun_tool(*args, **kwargs)
+
+        return _run_async(bounded_call())
 
     async def _arun_tool(self, *args: Any, **kwargs: Any) -> str:
         """Async implementation that connects to the MCP server and calls

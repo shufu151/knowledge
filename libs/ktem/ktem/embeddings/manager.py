@@ -8,6 +8,7 @@ from theflow.utils.modules import deserialize
 from kotaemon.embeddings.base import BaseEmbeddings
 
 from .db import EmbeddingTable, engine
+from ktem.security.model_secrets import protect_spec, public_spec, reveal_spec
 
 
 class EmbeddingManager:
@@ -31,7 +32,7 @@ class EmbeddingManager:
                         sess.add(
                             EmbeddingTable(
                                 name=name,
-                                spec=model["spec"],
+                                spec=protect_spec(model["spec"]),
                                 default=model.get("default", False),
                             )
                         )
@@ -50,10 +51,15 @@ class EmbeddingManager:
             for (item,) in items:
                 if item.name == "openai" and "qwen" in flowsettings.KH_EMBEDDINGS:
                     continue
+                model_spec = reveal_spec(item.spec)
+                protected = protect_spec(item.spec)
+                if protected != item.spec:
+                    item.spec = protected
+                    sess.add(item)
                 api_key = (
-                    item.spec.get("api_key")
-                    or item.spec.get("cohere_api_key")
-                    or item.spec.get("google_api_key")
+                    model_spec.get("api_key")
+                    or model_spec.get("cohere_api_key")
+                    or model_spec.get("google_api_key")
                 )
                 if not api_key or api_key.lower() in {
                     "your-key",
@@ -62,15 +68,16 @@ class EmbeddingManager:
                 }:
                     continue
 
-                self._models[item.name] = deserialize(item.spec, safe=False)
+                self._models[item.name] = deserialize(model_spec, safe=False)
                 self._info[item.name] = {
                     "name": item.name,
-                    "spec": item.spec,
+                    "spec": public_spec(model_spec),
                     "default": item.default,
                 }
                 if item.default:
                     self._default = item.name
                     self._models["default"] = self._models[item.name]
+            sess.commit()
 
     def load_vendors(self):
         from kotaemon.embeddings import (
@@ -184,7 +191,7 @@ class EmbeddingManager:
                     sess.query(EmbeddingTable).update({"default": False})
                     sess.commit()
 
-                item = EmbeddingTable(name=name, spec=spec, default=default)
+                item = EmbeddingTable(name=name, spec=protect_spec(spec), default=default)
                 sess.add(item)
                 sess.commit()
         except Exception as e:
@@ -230,7 +237,7 @@ class EmbeddingManager:
                 item = sess.query(EmbeddingTable).filter_by(name=name).first()
                 if not item:
                     raise ValueError(f"Model {name} not found")
-                item.spec = spec
+                item.spec = protect_spec(spec)
                 item.default = default
                 sess.commit()
         except Exception as e:

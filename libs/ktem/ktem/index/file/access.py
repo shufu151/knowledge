@@ -1,6 +1,6 @@
 """Shared access helpers for file-index sources."""
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ktem.db.engine import engine
@@ -16,17 +16,15 @@ def list_accessible_sources(index, user_id: str) -> list:
     """Return sources owned by the user and sources shared with all users."""
     Source = index._resources["Source"]
     with Session(engine) as session:
-        sources = session.scalars(
-            select(Source).order_by(Source.date_created.desc())
+        # Keep the permission predicate in SQL so a large library does not load
+        # every source into the API process. Older records without a visibility
+        # value remain private and are therefore only visible to their owner.
+        visibility = Source.note["visibility"].as_string()
+        return session.scalars(
+            select(Source)
+            .where(or_(Source.user == user_id, visibility == "public"))
+            .order_by(Source.date_created.desc())
         ).all()
-        # Source.note is JSON and its path-query syntax differs across SQLite,
-        # PostgreSQL, and other supported SQL backends. Apply the visibility rule
-        # to the loaded records so older databases and all backends agree.
-        return [
-            source
-            for source in sources
-            if source.user == user_id or source_visibility(source) == "public"
-        ]
 
 
 def get_accessible_source(index, file_id: str, user_id: str):

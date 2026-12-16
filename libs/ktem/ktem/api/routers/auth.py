@@ -1,5 +1,6 @@
 from hashlib import sha256
 import hmac
+import bcrypt
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import re
@@ -18,6 +19,7 @@ from ktem.db.models import User
 
 from ..dependencies import current_user, require_admin
 from ..models import AccountRecovery
+from .. import task_store
 from ..schemas import (
     AdminPasswordReset,
     Credentials,
@@ -30,6 +32,36 @@ from ..schemas import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 EMAIL_CODE_LIFETIME = timedelta(minutes=10)
+
+
+def _enforce_rate_limit(request: Request, action: str, subject: str, limit: int, window: int):
+    client_host = request.client.host if request.client else "unknown"
+    bucket = f"{action}:{client_host}:{subject}"
+    if not task_store.consume_rate_limit(bucket, limit, window):
+        raise HTTPException(
+            status_code=429,
+            detail="操作过于频繁，请稍后重试。",
+            headers={"Retry-After": str(window)},
+        )
+
+
+def _legacy_password_hash(password: str) -> str:
+    return sha256(password.encode("utf-8")).hexdigest()
+
+
+def _password_hash(password: str) -> str:
+    digest = sha256(password.encode("utf-8")).digest()
+    return bcrypt.hashpw(digest, bcrypt.gensalt()).decode("ascii")
+
+
+def _password_matches(password: str, stored: str) -> bool:
+    if len(stored) == 64:
+        return hmac.compare_digest(_legacy_password_hash(password), stored)
+    try:
+        digest = sha256(password.encode("utf-8")).digest()
+        return bcrypt.checkpw(digest, stored.encode("ascii"))
+    except (ValueError, TypeError):
+        return False
 
 
 def _normalize_email(email: str) -> str:
@@ -97,22 +129,28 @@ def me(response: Response, user: User = Depends(current_user)):
 @router.post("/login")
 def login(payload: Credentials, request: Request):
     username = payload.username.strip().lower()
-    password_hash = sha256(payload.password.encode("utf-8")).hexdigest()
+    _enforce_rate_limit(request, "login-account", username, 10, 900)
+    _enforce_rate_limit(request, "login-ip", "all", 30, 900)
     with Session(engine) as session:
-        user = session.execute(
-            select(User).where(
-                User.username_lower == username,
-                User.password == password_hash,
-            )
-        ).scalars().one_or_none()
+        user = session.execute(select(User).where(User.username_lower == username)).scalars().one_or_none()
+        if user is None or not _password_matches(payload.password, user.password):
+            user = None
     if user is None:
         raise HTTPException(status_code=401, detail="用户名或密码错误。")
+    if len(user.password) == 64:
+        with Session(engine) as session:
+            account = session.get(User, user.id)
+            if account:
+                account.password = _password_hash(payload.password)
+                session.add(account)
+                session.commit()
     request.session["user_id"] = user.id
     return user_payload(user)
 
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterCredentials, request: Request):
+    _enforce_rate_limit(request, "register", "all", 20, 3600)
     if not config("KH_ENABLE_REGISTRATION", default=True, cast=bool):
         raise HTTPException(status_code=403, detail="当前未开放新用户注册。")
     username = payload.username.strip()
@@ -131,7 +169,7 @@ def register(payload: RegisterCredentials, request: Request):
         user = User(
             username=username,
             username_lower=normalized_username,
-            password=sha256(payload.password.encode("utf-8")).hexdigest(),
+            password=_password_hash(payload.password),
             admin=first_user,
         )
         session.add(user)
@@ -158,12 +196,11 @@ def change_password(payload: PasswordChange, user: User = Depends(current_user))
         raise HTTPException(422, "两次输入的新密码不一致。")
     if not 8 <= len(password) <= 256:
         raise HTTPException(422, "新密码须为 8 至 256 个字符。")
-    current_hash = sha256(payload.current_password.encode()).hexdigest()
     with Session(engine) as session:
         account = session.get(User, user.id)
-        if not account or account.password != current_hash:
+        if not account or not _password_matches(payload.current_password, account.password):
             raise HTTPException(403, "当前密码错误。")
-        account.password = sha256(password.encode()).hexdigest()
+        account.password = _password_hash(password)
         session.commit()
 
 
@@ -272,7 +309,7 @@ def reset_password_with_email(payload: PasswordReset):
         account = session.get(User, contact.user_id)
         if account is None:
             raise HTTPException(404, "找不到此账号。")
-        account.password = sha256(payload.password.encode("utf-8")).hexdigest()
+        account.password = _password_hash(payload.password)
         contact.reset_hash = None
         contact.reset_expires = None
         session.add(account)
@@ -298,7 +335,7 @@ def admin_reset_password(
         target = session.get(User, user_id)
         if target is None:
             raise HTTPException(404, "找不到此用户。")
-        target.password = sha256(payload.password.encode("utf-8")).hexdigest()
+        target.password = _password_hash(payload.password)
         session.add(target)
         session.commit()
     return {"id": user_id, "updated": True}

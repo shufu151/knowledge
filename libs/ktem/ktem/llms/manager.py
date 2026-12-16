@@ -8,6 +8,7 @@ from theflow.utils.modules import deserialize, import_dotted_string
 from kotaemon.llms import ChatLLM
 
 from .db import LLMTable, engine
+from ktem.security.model_secrets import protect_spec, public_spec, reveal_spec
 
 
 class LLMManager:
@@ -30,7 +31,7 @@ class LLMManager:
                         session.add(
                             LLMTable(
                                 name=name,
-                                spec=model["spec"],
+                                spec=protect_spec(model["spec"]),
                                 default=model.get("default", False),
                             )
                         )
@@ -49,22 +50,28 @@ class LLMManager:
             for (item,) in items:
                 if item.name == "openai" and "qwen" in flowsettings.KH_LLMS:
                     continue
-                api_key = item.spec.get("api_key") or item.spec.get("google_api_key")
+                model_spec = reveal_spec(item.spec)
+                protected = protect_spec(item.spec)
+                if protected != item.spec:
+                    item.spec = protected
+                    session.add(item)
+                api_key = model_spec.get("api_key") or model_spec.get("google_api_key")
                 if api_key and api_key.lower() not in {
                     "your-key",
                     "your_key",
                     "<your_openai_key>",
                 }:
-                    self._models[item.name] = deserialize(item.spec, safe=False)
+                    self._models[item.name] = deserialize(model_spec, safe=False)
                 else:
                     continue
                 self._info[item.name] = {
                     "name": item.name,
-                    "spec": item.spec,
+                    "spec": public_spec(model_spec),
                     "default": item.default,
                 }
                 if item.default:
                     self._default = item.name
+            session.commit()
 
     def load_vendors(self):
         from kotaemon.llms import (
@@ -184,7 +191,7 @@ class LLMManager:
                     session.query(LLMTable).update({"default": False})
                     session.commit()
 
-                item = LLMTable(name=name, spec=spec, default=default)
+                item = LLMTable(name=name, spec=protect_spec(spec), default=default)
                 session.add(item)
                 session.commit()
         except Exception as e:
@@ -230,7 +237,7 @@ class LLMManager:
                 item = session.query(LLMTable).filter_by(name=name).first()
                 if not item:
                     raise ValueError(f"Model {name} not found")
-                item.spec = spec
+                item.spec = protect_spec(spec)
                 item.default = default
                 session.commit()
         except Exception as e:

@@ -11,12 +11,13 @@ from starlette.middleware.sessions import SessionMiddleware
 from theflow.settings import settings as flowsettings
 
 from .middleware import UserContextMiddleware
-from .routers import admin, auth, conversations, knowledge, meta, preferences, reviews
+from .routers import admin, auth, conversations, evaluation, knowledge, meta, mcp, preferences, reviews
 from .services.document_review import cleanup_expired_reviews
 
 application = None
 _retention_task = None
 _review_cleanup_task = None
+_durable_worker_task = None
 
 
 def _session_secret() -> str:
@@ -32,19 +33,31 @@ def _session_secret() -> str:
 
 @asynccontextmanager
 async def lifespan(api: FastAPI):
-    global application, _retention_task, _review_cleanup_task
+    global application, _retention_task, _review_cleanup_task, _durable_worker_task
     from ktem.main import App
     from .services.retention import retention_worker
 
+    from . import task_store
+
+    task_store.recover_interrupted()
+    task_store.resume_interrupted_uploads()
     application = App()
     api.state.ktem_application = application
     _retention_task = asyncio.create_task(retention_worker(get_application))
     _review_cleanup_task = asyncio.create_task(_review_cleanup_worker())
+    from .task_worker import durable_worker
+
+    _durable_worker_task = asyncio.create_task(durable_worker(application))
     yield
     _retention_task.cancel()
     _review_cleanup_task.cancel()
+    _durable_worker_task.cancel()
     try:
         await _retention_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await _durable_worker_task
     except asyncio.CancelledError:
         pass
     try:
@@ -78,6 +91,8 @@ def create_api_app() -> FastAPI:
     )
     api.include_router(auth.router, prefix="/api/v1")
     api.include_router(admin.router, prefix="/api/v1")
+    api.include_router(mcp.router, prefix="/api/v1")
+    api.include_router(evaluation.router, prefix="/api/v1")
     api.include_router(meta.router, prefix="/api/v1")
     api.include_router(preferences.router, prefix="/api/v1")
     api.include_router(reviews.router, prefix="/api/v1")

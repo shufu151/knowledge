@@ -112,3 +112,22 @@ jobs:
           uv pip show pytest
           cd libs/kotaemon
           pytest
+
+      - name: Test API and reliability
+        run: |
+          source .venv/bin/activate
+          export PYTHONPATH="$GITHUB_WORKSPACE/libs/kotaemon:$GITHUB_WORKSPACE/libs/ktem"
+          pytest libs/ktem/ktem_tests/test_reliability.py libs/ktem/ktem_tests/test_mcp_manager.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and test frontend
+        run: |
+          cd frontend
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+          npm run test:e2e

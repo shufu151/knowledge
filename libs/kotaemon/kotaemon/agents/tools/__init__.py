@@ -2,9 +2,7 @@ from .base import BaseTool, ComponentTool
 from .assistant_tools import (
     CalculatorTool,
     CurrentTimeTool,
-    PublicWebSearchTool,
     SpecificationLookupTool,
-    WebPageReadTool,
 )
 from .google import GoogleSearchTool
 from .llm import LLMTool
@@ -24,8 +22,6 @@ __all__ = [
     "CurrentTimeTool",
     "CalculatorTool",
     "SpecificationLookupTool",
-    "PublicWebSearchTool",
-    "WebPageReadTool",
     "GoogleSearchTool",
     "WikipediaTool",
     "LLMTool",

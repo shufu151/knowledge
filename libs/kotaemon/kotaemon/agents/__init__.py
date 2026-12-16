@@ -13,7 +13,6 @@ from .tools import (
     MCPTool,
     SpecificationLookupTool,
     WikipediaTool,
-    WebPageReadTool,
 )
 
 __all__ = [
@@ -28,7 +27,6 @@ __all__ = [
     "CurrentTimeTool",
     "CalculatorTool",
     "SpecificationLookupTool",
-    "WebPageReadTool",
     "GoogleSearchTool",
     "WikipediaTool",
     "LLMTool",

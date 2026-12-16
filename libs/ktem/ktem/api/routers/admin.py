@@ -7,6 +7,7 @@ from ktem.db.models import Settings
 from ..dependencies import require_admin
 from ..schemas import PlatformSettings
 from ..services.retention import PLATFORM_SETTINGS_USER, RETENTION_KEY, get_retention_days
+from .. import task_store
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -28,3 +29,8 @@ def save_platform_settings(payload: PlatformSettings, admin=Depends(require_admi
         session.add(row)
         session.commit()
     return payload
+
+
+@router.get("/tool-audit")
+def read_tool_audit(limit: int = 100, admin=Depends(require_admin)):
+    return task_store.recent_tool_calls(limit)

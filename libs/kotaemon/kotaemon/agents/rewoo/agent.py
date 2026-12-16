@@ -42,6 +42,7 @@ class RewooAgent(BaseAgent):
         default=3000,
         help="Max context length for each tool output.",
     )
+    max_tool_calls: int = 8
     trim_func: TokenSplitter | None = None
 
     @Node.auto(depends_on=["planner_llm", "plugins", "prompt_template", "examples"])
@@ -210,10 +211,17 @@ class RewooAgent(BaseAgent):
         """
         worker_evidences: dict[str, str] = dict()
         plugin_cost, plugin_token = 0.0, 0.0
-        with ThreadPoolExecutor() as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            remaining = self.max_tool_calls
             for level in evidences_level:
+                permitted = level[:remaining]
+                for e in level[remaining:]:
+                    worker_evidences[e] = "Tool-call budget reached."
+                remaining -= len(permitted)
+                if not permitted:
+                    continue
                 results = []
-                for e in level:
+                for e in permitted:
                     results.append(
                         pool.submit(
                             self._run_plugin,

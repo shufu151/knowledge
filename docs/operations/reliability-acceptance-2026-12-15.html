@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>康尚知识问答助手可靠性改动验收报告</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172b3a;
+      --muted: #5a6b78;
+      --line: #d9e2e8;
+      --paper: #ffffff;
+      --canvas: #f1f5f7;
+      --blue: #176b87;
+      --blue-pale: #e7f2f6;
+      --green: #24734d;
+      --green-pale: #e9f5ed;
+      --amber: #8a5a0a;
+      --amber-pale: #fff4dc;
+      --red: #963e36;
+      --red-pale: #faecea;
+      --code: #f3f6f8;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 16px/1.72 "Microsoft YaHei", "Noto Sans SC", Arial, sans-serif;
+    }
+    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .page { width: min(1120px, calc(100% - 36px)); margin: 34px auto 56px; }
+    .hero {
+      padding: 36px 42px 32px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-top: 5px solid var(--blue);
+      border-radius: 12px;
+    }
+    .eyebrow { margin: 0 0 8px; color: var(--blue); font-size: 13px; font-weight: 700; letter-spacing: .08em; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 39px); line-height: 1.25; letter-spacing: -.025em; }
+    .subtitle { max-width: 800px; margin: 16px 0 0; color: var(--muted); font-size: 17px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 22px; color: var(--muted); font-size: 14px; }
+    .verdict {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 16px;
+      align-items: start;
+      margin-top: 25px;
+      padding: 18px 20px;
+      background: var(--amber-pale);
+      border-left: 4px solid #c2871c;
+      border-radius: 7px;
+    }
+    .verdict strong { color: var(--amber); white-space: nowrap; }
+    .verdict p { margin: 0; }
+    .layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 22px; margin-top: 22px; align-items: start; }
+    aside, main { min-width: 0; }
+    .toc, .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+    .toc { position: sticky; top: 18px; padding: 18px 16px; }
+    .toc h2 { margin: 0 0 10px; font-size: 15px; }
+    .toc ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+    .toc li { margin: 6px 0; }
+    .toc a { color: inherit; text-decoration: none; }
+    .toc a:hover { color: var(--blue); }
+    .card { margin-bottom: 18px; padding: 26px 30px; }
+    h2 { margin: 0 0 14px; font-size: 23px; line-height: 1.35; }
+    h3 { margin: 22px 0 8px; font-size: 18px; line-height: 1.4; }
+    p { margin: 10px 0; }
+    .lead { color: #2b4252; font-size: 17px; }
+    .small { color: var(--muted); font-size: 14px; }
+    .flow { margin: 18px 0 8px; padding: 0; list-style: none; counter-reset: step; }
+    .flow li { position: relative; margin: 0; padding: 0 0 19px 44px; counter-increment: step; }
+    .flow li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: grid;
+      width: 29px;
+      height: 29px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--blue-pale);
+      color: var(--blue);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .flow li:not(:last-child)::after { content: ""; position: absolute; left: 14px; top: 31px; bottom: 0; width: 1px; background: var(--line); }
+    .table-wrap { width: 100%; overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; min-width: 660px; font-size: 14px; }
+    th, td { padding: 12px 13px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { background: #eaf1f4; color: #284454; font-weight: 700; }
+    tr:last-child td { border-bottom: 0; }
+    td p:first-child { margin-top: 0; }
+    td p:last-child { margin-bottom: 0; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .pass { background: var(--green-pale); color: var(--green); }
+    .partial { background: var(--amber-pale); color: var(--amber); }
+    .blocked { background: var(--red-pale); color: var(--red); }
+    code, pre { font-family: Consolas, "Cascadia Code", monospace; }
+    code { padding: 1px 5px; background: var(--code); border-radius: 4px; font-size: .92em; overflow-wrap: anywhere; }
+    pre { overflow-x: auto; margin: 12px 0; padding: 14px 16px; background: var(--code); border: 1px solid var(--line); border-radius: 7px; color: #213746; font-size: 13px; line-height: 1.55; }
+    .note { margin: 16px 0; padding: 14px 16px; background: #f5f8fa; border-left: 3px solid #8da6b4; border-radius: 5px; color: #405664; }
+    .note.warning { background: var(--amber-pale); border-color: #c2871c; color: #654712; }
+    .result-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0; }
+    .result { padding: 15px 16px; background: #f6f9fa; border: 1px solid var(--line); border-radius: 8px; }
+    .result strong { display: block; font-size: 20px; line-height: 1.3; }
+    .result span { color: var(--muted); font-size: 13px; }
+    .files { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 0; list-style: none; }
+    .files li { padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; font-size: 14px; }
+    .footer { padding: 8px 4px; color: var(--muted); text-align: center; font-size: 13px; }
+    @media (max-width: 820px) {
+      .page { width: min(100% - 20px, 680px); margin-top: 10px; }
+      .hero { padding: 27px 22px; }
+      .layout { grid-template-columns: 1fr; gap: 12px; }
+      .toc { position: static; }
+      .toc ol { columns: 2; }
+      .card { padding: 22px 19px; }
+      .result-grid { grid-template-columns: 1fr; }
+      .files { grid-template-columns: 1fr; }
+      .verdict { grid-template-columns: 1fr; gap: 4px; }
+    }
+    @media print {
+      body { background: white; font-size: 11pt; }
+      .page { width: 100%; margin: 0; }
+      .hero, .card, .toc { box-shadow: none; break-inside: avoid; }
+      .layout { display: block; }
+      aside { display: none; }
+      .card { margin-bottom: 12px; }
+      a { color: inherit; text-decoration: none; }
+      .table-wrap { overflow: visible; }
+      table { min-width: 0; font-size: 9.5pt; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <p class="eyebrow">项目质量与交付记录</p>
+      <h1>康尚知识问答助手<br>可靠性改动验收报告</h1>
+      <p class="subtitle">本报告核验最近一轮任务恢复、知识库索引重试、临时核验文件持久化和数据备份改动，并记录本机能够完成的自动化验证与仍待真实环境确认的事项。</p>
+      <div class="meta">
+        <span>验收日期：2026 年 12 月 15 日</span>
+        <span>验收对象：当前工作区中的可靠性改动</span>
+        <span>验收方式：代码审查、自动化测试、构建与静态检查</span>
+      </div>
+      <div class="verdict">
+        <strong>验收结论</strong>
+        <p>本轮代码层面的关键改动通过针对性测试，具备进入隔离环境联调的条件。任务恢复、失败重试、SQLite 快照与恢复逻辑已验证。由于本机没有 Playwright 所需的 Chromium，也没有连接真实模型服务、PostgreSQL 或对象存储，本报告不将浏览器流程、生产环境恢复和多节点并发认定为已通过。</p>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside>
+        <nav class="toc" aria-label="报告目录">
+          <h2>报告目录</h2>
+          <ol>
+            <li><a href="#scope">验收范围</a></li>
+            <li><a href="#task-flow">任务处理与恢复</a></li>
+            <li><a href="#index-retry">索引重试与幂等性</a></li>
+            <li><a href="#review-files">临时核验文件</a></li>
+            <li><a href="#backup">迁移、备份与恢复</a></li>
+            <li><a href="#permissions">权限与前端检查</a></li>
+            <li><a href="#verification">验证记录</a></li>
+            <li><a href="#limits">未完成验证与风险</a></li>
+            <li><a href="#decision">验收判定</a></li>
+          </ol>
+        </nav>
+      </aside>
+
+      <main>
+        <section class="card" id="scope">
+          <h2>一、验收范围</h2>
+          <p class="lead">本次验收针对上一轮实施中新增或修正的可靠性行为，不把工作区内此前已有的模型配置、页面调整、MinerU、工具管理和报告文档等改动作为本轮验收对象。</p>
+          <p>验收重点是服务重新启动后任务是否能被识别，上传暂存文件是否受到路径约束，未完成索引是否会在重试时继续伪装成成功，临时核验原件是否能在进程重启后继续读取，以及备份文件能否通过校验并恢复到新的数据目录。</p>
+          <p>本轮主要代码位于 <a href="../../libs/ktem/ktem/api/app.py">API 生命周期入口</a>、<a href="../../libs/ktem/ktem/api/task_store.py">任务状态存储</a>、<a href="../../libs/ktem/ktem/api/task_worker.py">后台任务执行器</a>、<a href="../../libs/ktem/ktem/api/routers/knowledge.py">知识库上传接口</a>、<a href="../../libs/ktem/ktem/api/routers/reviews.py">临时核验接口</a> 和 <a href="../../scripts/knowledge_data.py">数据备份恢复脚本</a>。</p>
+        </section>
+
+        <section class="card" id="task-flow">
+          <h2>二、任务处理与服务重启恢复</h2>
+          <p>文件上传索引和临时文档核验的任务状态写入 <code>api_tasks.db</code>。任务记录包含任务类型、所属用户、状态、处理参数、创建与更新时间，上传任务还保存应用暂存目录中的文件路径。后台 worker 使用 SQLite 写事务领取队列任务，并定期更新运行心跳。</p>
+          <ol class="flow">
+            <li><strong>接收上传。</strong>文件先写入用户数据目录下的 <code>api_upload_jobs</code>，随后将任务以 <code>queued</code> 状态写入任务数据库。</li>
+            <li><strong>领取并执行。</strong>worker 通过写事务领取队列头部任务并标记为 <code>running</code>。执行期间每 10 秒更新一次心跳。任务状态和每个文件的处理进度都会写回数据库。</li>
+            <li><strong>服务重启时恢复状态。</strong>API 启动时先把数据库中残留的 <code>running</code> 或 <code>indexing</code> 任务标记为 <code>interrupted</code>，然后检查中断上传的暂存路径。</li>
+            <li><strong>安全重排上传任务。</strong>只有所有暂存文件仍存在，并且都位于应用自己的批次目录中时，上传任务才会重新进入队列。路径不符合要求的任务保持中断状态，避免任务记录引导 worker 读取任意本地路径。</li>
+            <li><strong>处理临时核验任务。</strong>核验任务保留中断状态，用户可以查看状态并选择重试。任务过期后由清理逻辑删除任务和临时文件。</li>
+          </ol>
+          <p>单元测试确认启动恢复会处理运行中的任务，同时保留尚未开始的队列任务；上传恢复测试确认应用暂存目录中的文件可以重新入队，目录之外的同名文件不会被接受。任务竞争由 SQLite 写事务约束，测试也验证同一任务不会被连续领取两次。</p>
+          <div class="note warning"><strong>部署边界。</strong>当前任务表是应用数据目录中的 SQLite 文件，worker 也是 API 进程内的单个后台执行循环。这套实现针对单实例或单机部署提供持久状态和进程重启恢复，不构成跨主机的分布式队列。多实例部署时，任务状态共享、worker 互斥和文件共享仍需单独验证或迁移到集中式数据库及队列。</div>
+        </section>
+
+        <section class="card" id="index-retry">
+          <h2>三、索引重试与重复任务处理</h2>
+          <p>此前的重试风险来自索引流程不是一次性原子操作。系统可能已经写入文档片段，但向量写入或对应关系记录尚未完成。如果此时进程退出，同一文件在重试时会被同名记录拦截，并被错误地当作已经索引成功。</p>
+          <p>现在上传任务会读取 SQL 索引关系中的文档片段 ID 和向量 ID。文件哈希与所属用户相同，并且文档片段 ID 集合非空且与向量 ID 集合一致时，任务才按完整索引处理并更新权限。若关系记录显示索引不完整，系统会删除对应源记录、片段记录、已知向量记录和原始文件副本，再用暂存文件重新建立索引。</p>
+          <p>若批次中任一文件失败，任务最终状态会标记为失败，并保留暂存文件。用户重试时，已经完整索引的文件会通过哈希和关系检查后跳过重复写入，失败文件则再次进入解析和向量化流程。整个批次成功后，暂存文件才会清理。</p>
+          <p>针对性测试验证了完整向量关系与缺少向量关系两种情况，并确认恢复路径会区分二者。这里核对的是 SQL 索引表中的关系记录，没有主动读取向量数据库逐条核验其物理内容。因此，向量数据库在 SQL 关系完整之后发生外部数据丢失的情况，需要独立的数据一致性巡检覆盖。</p>
+        </section>
+
+        <section class="card" id="review-files">
+          <h2>四、临时核验文件的持久化</h2>
+          <p>聊天窗口提交的临时核验文件现在写入 <code>KH_USER_DATA_DIR/api_review_jobs</code> 下的独立任务目录。核验任务数据库保存文件位置和任务元数据，图片或文档识别出的文本片段在处理后写入同一任务目录，以便服务重启后继续显示已有阶段或由用户重试。</p>
+          <p>该目录纳入本地知识库快照。核验文件仍受临时保留期限控制，默认约两小时，到期清理会一并移除任务记录和任务目录。这个实现提高了单机进程重启后的可恢复性，但并未改变临时文件的保留策略，也没有对任务目录执行跨机器共享验证。</p>
+          <p>代码审查确认了文件目录、任务数据库和恢复读取逻辑之间的对应关系。自动化测试没有实际启动 OCR 或模型完成整条核验，因此文件重新打开、识别阶段恢复和最终批注下载仍需在具有 MinerU 或模型 API 凭据的环境中做端到端确认。</p>
+        </section>
+
+        <section class="card" id="backup">
+          <h2>五、数据库迁移、知识库备份与恢复</h2>
+          <h3>数据库迁移</h3>
+          <p><code>scripts/migrate_database.py</code> 面向现有 SQLite 数据库执行 Alembic 迁移。运行前必须停止应用和索引写入，并通过 <code>--offline</code> 参数确认。脚本会先使用 SQLite 备份接口生成迁移前副本，再执行 Alembic 升级。数据库已经处于目标迁移版本时会直接返回，旧 MCP 表数据格式异常时会保留原库及迁移前副本，便于诊断。</p>
+          <h3>数据快照</h3>
+          <p><code>scripts/knowledge_data.py</code> 的快照包含主 SQLite 数据库、任务数据库、会话密钥、原始文件、DocStore、VectorStore、上传暂存目录和临时核验目录。主数据库和任务数据库使用 SQLite 在线备份接口生成副本，避免直接复制 WAL 文件。目录副本会在复制前后计算 SHA-256，并写入快照清单。</p>
+          <p>校验命令会重新计算目录哈希，并分别运行 SQLite <code>PRAGMA quick_check</code>。恢复操作要求目标用户数据目录尚不存在，恢复前后均会核对文件清单和哈希。脚本文档要求停机备份，避免数据库、DocStore 和 VectorStore 在不同时间点被复制而形成不一致快照。</p>
+          <h3>已覆盖的数据与需另行管理的密钥</h3>
+          <p>当存储目录与应用数据目录不在一起时，操作人员要通过备份脚本的路径参数传入真实目录。若模型密钥使用外部环境变量 <code>KH_SECRET_ENCRYPTION_KEY</code> 加密，该密钥不会写入快照，必须另行纳入受控密钥管理。默认派生密钥所需的 <code>api-session.secret</code> 则包含在快照中。</p>
+          <div class="note warning"><strong>备份确认不是停机锁。</strong><code>--offline</code> 是操作者确认服务已经停止的显式参数。脚本不会扫描操作系统进程，也不会阻止运行中的服务继续写入。正式备份仍需由运维流程先停止 API 和索引任务。</div>
+          <p>隔离测试建立了临时 SQLite 数据库和模拟文件目录，完成快照、校验、恢复、迁移前副本检查、重复迁移检查和快照损坏检测。该结果证明脚本的本地逻辑可用，不等同于已经从公司当前生产数据完成恢复演练。</p>
+        </section>
+
+        <section class="card" id="permissions">
+          <h2>六、权限与前端构建检查</h2>
+          <p>知识库文件列表接口通过共享的访问规则筛选当前用户拥有的私有文件，以及所有用户可见的公开文件。测试使用 FastAPI TestClient 调用真实文件列表路由，并创建属于不同用户的私有和公开记录。结果只返回当前用户自己的文件和公开文件，没有返回他人的私有文件。</p>
+          <p>该测试覆盖了路由层的数据范围过滤，但通过依赖覆盖提供测试用户，没有完整模拟浏览器登录 cookie、跨域部署或生产中间件链路。会话 cookie 和局域网跨域行为仍应在实际启动环境中验证。</p>
+          <p>React 前端使用 Vite 执行生产构建，构建成功并生成了页面、样式、Markdown 和 KaTeX 资源。Playwright 端到端测试已加入自动化配置，尝试在本机启动时因缺少匹配版本的 Chromium 可执行文件而在浏览器启动阶段终止，测试断言没有被执行。</p>
+        </section>
+
+        <section class="card" id="verification">
+          <h2>七、验收验证记录</h2>
+          <div class="result-grid">
+            <div class="result"><strong>27 项通过</strong><span>后端可靠性与 MCP 定向测试</span></div>
+            <div class="result"><strong>构建成功</strong><span>React/Vite 生产构建</span></div>
+            <div class="result"><strong>锁文件有效</strong><span>uv 离线锁文件一致性检查</span></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>检查项</th><th>执行结果</th><th>验收证据</th></tr></thead>
+              <tbody>
+                <tr><td>后端定向测试</td><td><span class="badge pass">通过</span></td><td><code>test_reliability.py</code> 与 <code>test_mcp_manager.py</code> 共 27 项通过。</td></tr>
+                <tr><td>任务恢复与路径校验</td><td><span class="badge pass">通过</span></td><td>覆盖运行任务恢复、队列任务保留、任务领取、暂存目录内自动重排和目录外路径拒绝。</td></tr>
+                <tr><td>索引关系完整性判断</td><td><span class="badge pass">通过</span></td><td>覆盖文档块与向量 ID 一致、以及缺少向量关系两类 SQL 记录。</td></tr>
+                <tr><td>文件权限 API</td><td><span class="badge pass">通过</span></td><td>FastAPI TestClient 验证当前用户私有文件和公开文件可见，其他用户私有文件不可见。</td></tr>
+                <tr><td>SQLite 快照与迁移</td><td><span class="badge pass">通过</span></td><td>临时数据库完成备份、校验、恢复、旧 MCP 表迁移、重复迁移和损坏快照识别。</td></tr>
+                <tr><td>Python 编译检查</td><td><span class="badge pass">通过</span></td><td>API、安全模块、Alembic 迁移文件和脚本通过 <code>compileall</code>。</td></tr>
+                <tr><td>依赖锁文件检查</td><td><span class="badge pass">通过</span></td><td><code>uv lock --check --offline</code> 成功解析 434 个包。</td></tr>
+                <tr><td>前端生产构建</td><td><span class="badge pass">通过</span></td><td><code>npm run build</code> 成功完成 Vite 构建。</td></tr>
+                <tr><td>Playwright 浏览器测试</td><td><span class="badge blocked">未执行断言</span></td><td>本机没有 Playwright 指定版本的 Chromium，测试在启动浏览器阶段停止。</td></tr>
+                <tr><td>真实文件索引与模型核验</td><td><span class="badge partial">未做端到端</span></td><td>没有在本次验收中启动真实模型、Embedding、OCR 和向量服务处理业务文件。</td></tr>
+                <tr><td>PostgreSQL、对象存储与多实例压测</td><td><span class="badge partial">未验证</span></td><td>没有可用的 PostgreSQL、对象存储测试端点或多节点部署环境。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>迁移测试需要 Alembic，但当前项目虚拟环境没有安装该依赖。本次将锁文件匹配版本的 Alembic 临时安装到系统临时目录，并通过 <code>PYTHONPATH</code> 执行隔离测试；项目虚拟环境没有因此被修改。普通定向测试在不提供该临时依赖路径时会跳过迁移用例，因此在开发机复测时应确保 Alembic 已按锁文件安装。</p>
+          <p>最终执行的代码检查没有报告空白错误。Git 输出的换行提示表示工作区采用 LF，而当前 Windows Git 配置可能在后续操作时转换为 CRLF，不是本轮检查发现的语法或空白缺陷。</p>
+        </section>
+
+        <section class="card" id="limits">
+          <h2>八、仍待确认的事项</h2>
+          <ol>
+            <li><strong>浏览器交互。</strong>在装有 Playwright 对应 Chromium 的环境运行 <code>npm run test:e2e</code>，确认注册、登录及消息操作的浏览器行为。CI 配置已安装浏览器后运行该测试，但本报告没有 CI 运行结果。</li>
+            <li><strong>真实上传索引。</strong>用标准文档执行完整上传、嵌入、失败后重试和问答检索流程，并同时检查 SQL 关系、DocStore、VectorStore 和原始文件是否一致。</li>
+            <li><strong>临时文件重启恢复。</strong>上传 PDF、DOCX 或图片并使核验任务跨越服务重启，检查状态恢复、原件读取、OCR 进度、结果查看和过期清理。</li>
+            <li><strong>正式备份恢复演练。</strong>在隔离目标路径恢复一份真实停机快照，使用用户登录、文件下载、权限筛选、检索引用和临时任务查询逐项抽查。</li>
+            <li><strong>生产部署规模。</strong>验证 PostgreSQL 驱动和迁移流程，确定对象存储接入方式，并用多用户并发脚本测量请求成功率和 p50、p95 延迟。当前仓库中的压力脚本提供基线工具，不代表已经完成压测。</li>
+          </ol>
+          <p>SQLite WAL 和应用内 worker 的测试结果只适用于当前单实例边界。对象存储与多个 API 实例要求共享任务协调、文件路径和索引状态的一致性设计，不能仅凭本地目录快照测试推断其可用性。</p>
+        </section>
+
+        <section class="card" id="decision">
+          <h2>九、验收判定</h2>
+          <p>从代码和隔离测试来看，服务重启后识别未完成任务、拒绝不安全的上传重排路径、避免把部分索引误报为完成、保留失败任务的暂存文件，以及 SQLite 本地快照和迁移前保护均达到本轮预期。知识库文件列表的公开与私有访问规则也通过路由级测试。</p>
+          <p>因此，本轮修改可以按“代码验收通过，单机 SQLite 场景具备联调条件”记录。浏览器端到端、真实模型索引、生产数据恢复、PostgreSQL、对象存储和多节点并发仍属于待验收事项。项目在这些事项完成前，不应标注为已经完成生产环境可靠性验收。</p>
+          <p class="small">验收文件：<code>docs/operations/reliability-acceptance-2026-12-15.html</code></p>
+        </section>
+      </main>
+    </div>
+    <footer class="footer">康尚知识问答助手 · 可靠性改动验收记录 · 2026 年 12 月 15 日</footer>
+  </div>
+</body>
+</html>

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import MCPTable, engine
+from ktem.security.model_secrets import protect_mcp_config, reveal_mcp_config
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +33,13 @@ class MCPManager:
             for (item,) in items:
                 self._info[item.name] = {
                     "name": item.name,
-                    "config": item.config,
+                    "config": reveal_mcp_config(item.config or {}),
                 }
+                protected = protect_mcp_config(item.config or {})
+                if protected != (item.config or {}):
+                    item.config = protected
+                    session.add(item)
+            session.commit()
 
     def info(self) -> dict:
         """Return all MCP server configurations."""
@@ -50,7 +56,7 @@ class MCPManager:
             raise ValueError("Name must not be empty")
 
         with Session(engine) as session:
-            item = MCPTable(name=name, config=config)
+            item = MCPTable(name=name, config=protect_mcp_config(config))
             session.add(item)
             session.commit()
 
@@ -65,7 +71,7 @@ class MCPManager:
             item = session.query(MCPTable).filter_by(name=name).first()
             if not item:
                 raise ValueError(f"MCP server '{name}' not found")
-            item.config = config  # type: ignore[assignment]
+            item.config = protect_mcp_config(config)  # type: ignore[assignment]
             session.commit()
 
         self.load()

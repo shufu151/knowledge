@@ -1,5 +1,6 @@
 import html
 import logging
+from copy import deepcopy
 from typing import AnyStr, Optional, Type
 
 from ktem.llms.manager import llms
@@ -19,13 +20,13 @@ from kotaemon.agents import (
     ReactAgent,
     SpecificationLookupTool,
     WikipediaTool,
-    WebPageReadTool,
 )
 from kotaemon.agents.tools.mcp import create_tools_from_config
 from kotaemon.base import BaseComponent, Document, HumanMessage, Node, SystemMessage
 from kotaemon.llms import ChatLLM, PromptTemplate
 
 from ..utils import SUPPORTED_LANGUAGE_MAP
+from .tool_audit import audit_tools
 
 logger = logging.getLogger(__name__)
 DEFAULT_AGENT_STEPS = 4
@@ -130,7 +131,6 @@ TOOL_REGISTRY = {
     "CurrentTime": CurrentTimeTool(),
     "Calculator": CalculatorTool(),
     "SpecificationLookup": SpecificationLookupTool(),
-    "WebPageRead": WebPageReadTool(),
 }
 
 DEFAULT_QA_PROMPT = (
@@ -280,7 +280,7 @@ class ReactAgentPipeline(BaseReasoning):
 
         pipeline = ReactAgentPipeline(retrievers=retrievers)
         pipeline.agent.llm = llm
-        pipeline.agent.max_iterations = settings[f"{prefix}.max_iterations"]
+        pipeline.agent.max_iterations = min(max(settings[f"{prefix}.max_iterations"], 1), 8)
 
         if max_context_length_setting:
             pipeline.agent.max_context_length = (
@@ -293,18 +293,22 @@ class ReactAgentPipeline(BaseReasoning):
                 server_name = tool_name[len(MCP_TOOL_PREFIX) :]
                 entry = mcp_manager.get(server_name)
                 if entry:
-                    config = entry["config"]
+                    config = deepcopy(entry["config"])
                     enabled_tools = config.pop("enabled_tools", None)
                     mcp_tools = create_tools_from_config(config, enabled_tools)
                     tools.extend(mcp_tools)
             else:
-                tool = TOOL_REGISTRY[tool_name]
+                tool = deepcopy(TOOL_REGISTRY[tool_name])
                 if tool_name in {"SearchDoc", "SpecificationLookup"}:
                     tool.retrievers = retrievers
                 elif tool_name == "LLM":
                     tool.llm = llm
                 tools.append(tool)
-        pipeline.agent.plugins = tools
+        pipeline.agent.plugins = audit_tools(
+            tools,
+            states.get("user_id", "unknown"),
+            states.get("conversation_id", "unknown"),
+        )
         pipeline.agent.output_lang = SUPPORTED_LANGUAGE_MAP.get(
             settings["reasoning.lang"], "English"
         )

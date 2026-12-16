@@ -4,7 +4,7 @@ import uuid
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Optional
+from typing import Callable, Optional
 
 import requests
 from decouple import config
@@ -17,7 +17,11 @@ class MinerUReader(BaseReader):
     """Upload a local document to MinerU and return its Markdown extraction."""
 
     def load_data(
-        self, file: Path, extra_info: Optional[dict] = None, **kwargs
+        self,
+        file: Path,
+        extra_info: Optional[dict] = None,
+        progress_callback: Optional[Callable[[str, Optional[int]], None]] = None,
+        **kwargs,
     ) -> list[Document]:
         file = Path(file)
         if file.suffix.lower() in {".tif", ".tiff"}:
@@ -29,7 +33,11 @@ class MinerUReader(BaseReader):
                     converted = Path(directory) / f"{file.stem}-{page}.png"
                     frame.convert("RGB").save(converted)
                     metadata = {**(extra_info or {}), "page_label": page}
-                    for document in self.load_data(converted, extra_info=metadata):
+                    for document in self.load_data(
+                        converted,
+                        extra_info=metadata,
+                        progress_callback=progress_callback,
+                    ):
                         document.metadata["file_name"] = file.name
                         documents.append(document)
             return documents
@@ -44,6 +52,12 @@ class MinerUReader(BaseReader):
         timeout = config("MINERU_TIMEOUT", default=600, cast=int)
         headers = {"Authorization": f"Bearer {token}"}
         api_base = f"{base_url}/api/v4"
+
+        def report_progress(stage: str, progress: Optional[int] = None) -> None:
+            if progress_callback:
+                progress_callback(stage, progress)
+
+        report_progress("正在申请 MinerU 上传地址", 10)
 
         response = requests.post(
             f"{api_base}/file-urls/batch",
@@ -73,8 +87,10 @@ class MinerUReader(BaseReader):
             raise RuntimeError("MinerU 没有返回批次编号或上传链接")
 
         with Path(file).open("rb") as stream:
+            report_progress("正在上传图片到 MinerU", 12)
             upload_response = requests.put(file_urls[0], data=stream, timeout=120)
         upload_response.raise_for_status()
+        report_progress("图片已上传，等待 MinerU 云端识别", 14)
 
         deadline = time.monotonic() + timeout
         markdown_url = None
@@ -101,11 +117,28 @@ class MinerUReader(BaseReader):
             )
             state = file_result.get("state")
             if state == "done":
+                report_progress("MinerU 文字识别完成，正在读取结果", 24)
                 markdown_url = file_result.get("full_zip_url")
                 break
             if state == "failed":
                 error_message = file_result.get("err_msg", "未知错误")
                 raise RuntimeError(f"MinerU 解析失败：{error_message}")
+            extraction = file_result.get("extract_progress") or {}
+            extracted_pages = extraction.get("extracted_pages")
+            total_pages = extraction.get("total_pages")
+            if isinstance(extracted_pages, int) and isinstance(total_pages, int) and total_pages > 0:
+                percent = 14 + int(9 * min(extracted_pages, total_pages) / total_pages)
+                report_progress(
+                    f"MinerU 正在识别图片文字（{extracted_pages}/{total_pages} 页）",
+                    percent,
+                )
+            else:
+                state_label = {
+                    "pending": "云端排队中",
+                    "running": "正在识别图片文字",
+                    "converting": "正在整理识别结果",
+                }.get(state, "正在处理图片")
+                report_progress(f"MinerU {state_label}", 14)
             time.sleep(3)
 
         if not markdown_url:

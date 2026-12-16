@@ -14,6 +14,7 @@ import time
 import unicodedata
 import uuid
 from typing import Any
+from datetime import datetime, timezone
 from zipfile import BadZipFile, ZipFile
 
 import fitz
@@ -31,6 +32,7 @@ from kotaemon.loaders.mineru_reader import MinerUReader
 from ktem.api.services.common import app_settings_for_user, primary_file_index
 from ktem.index.file.access import list_accessible_sources
 from ktem.llms.manager import llms
+from ktem.api import task_store
 
 
 MAX_REVIEW_BYTES = 50 * 1024 * 1024
@@ -47,43 +49,91 @@ logger = logging.getLogger(__name__)
 
 
 def cleanup_expired_reviews(now: float | None = None) -> None:
-    now = time.time() if now is None else now
-    with review_jobs_lock:
-        expired = [
-            job_id for job_id, job in review_jobs.items()
-            if now - job["created_at"] >= REVIEW_TTL_SECONDS
-            and job["status"] in {"完成", "失败"}
-        ]
-        jobs = [review_jobs.pop(job_id) for job_id in expired]
-        active_directories = {
-            Path(job["directory"]).resolve()
-            for job in review_jobs.values()
-        }
-    for job in jobs:
-        shutil.rmtree(job["directory"], ignore_errors=True)
-    for directory in Path(tempfile.gettempdir()).glob("ktem-review-*"):
-        try:
-            if directory.resolve() in active_directories:
+    current = datetime.fromtimestamp(now, timezone.utc) if now is not None else None
+    for item in task_store.list_expired(current):
+        with review_jobs_lock:
+            review_jobs.pop(item["id"], None)
+        directory = item["payload"].get("directory")
+        if directory:
+            shutil.rmtree(directory, ignore_errors=True)
+            if Path(directory).exists():
                 continue
-            if now - directory.stat().st_mtime >= REVIEW_TTL_SECONDS:
-                shutil.rmtree(directory, ignore_errors=True)
-        except OSError:
-            continue
+        task_store.delete(item["id"])
 
 
 def get_review_job(job_id: str, user_id: str) -> dict[str, Any] | None:
     cleanup_expired_reviews()
-    with review_jobs_lock:
-        job = review_jobs.get(job_id)
-        if job is None or job["owner_id"] != user_id:
-            return None
+    persisted = task_store.get(job_id, user_id, "review")
+    if persisted:
+        job = persisted["payload"]
+        job.update({"owner_id": user_id, "id": job_id})
+        job.setdefault("created_at", datetime.fromisoformat(persisted["created_at"]).timestamp())
+        if persisted["state"] == "interrupted":
+            job["status"] = "服务中断"
+        with review_jobs_lock:
+            cached = review_jobs.get(job_id)
+            if cached and cached.get("segments"):
+                job["segments"] = cached["segments"]
+            elif job.get("source_ready") and job.get("segments_path"):
+                try:
+                    job["segments"] = json.loads(
+                        Path(job["segments_path"]).read_text(encoding="utf-8")
+                    )
+                except (OSError, json.JSONDecodeError):
+                    job["source_ready"] = False
+            review_jobs[job_id] = deepcopy(job)
         return deepcopy(job)
+    return None
 
 
 def _set_review_job(job_id: str, **updates: Any) -> None:
     with review_jobs_lock:
         if job_id in review_jobs:
             review_jobs[job_id].update(updates)
+            job = review_jobs[job_id]
+        else:
+            job = None
+    persisted = task_store.get_by_id(job_id, "review")
+    if persisted:
+        if job is not None:
+            job.update(updates)
+        else:
+            job = persisted["payload"]
+            job.update(updates)
+        # Keep temporary OCR text and extracted segments in the worker process
+        # only. The original upload remains available in its expiring temp folder.
+        durable = {
+            key: value for key, value in job.items()
+            if key not in {"owner_id", "segments", "created_at"}
+        }
+        durable["source_ready"] = bool(job.get("segments"))
+        if job.get("segments"):
+            segments_path = Path(job["directory"]) / "segments.json"
+            temporary_path = segments_path.with_suffix(".json.tmp")
+            temporary_path.write_text(
+                json.dumps(job["segments"], ensure_ascii=False),
+                encoding="utf-8",
+            )
+            temporary_path.replace(segments_path)
+            durable["segments_path"] = str(segments_path)
+        state = {"完成": "complete", "失败": "failed"}.get(durable["status"], "running")
+        task_store.update(job_id, persisted["owner_id"], state, durable)
+
+
+def _product_name_matches(report_identity: str, source_name: str) -> bool:
+    ignored = {
+        "说明书", "说明文档", "使用说明", "用户手册", "设备说明", "产品说明",
+        "参数说明", "技术说明", "报告", "文档", "文件", "图片", "产品", "设备",
+    }
+    filename_terms = re.findall(r"[\u3400-\u9fff]{3,}", report_identity)
+    source = Path(source_name).stem
+    for term in filename_terms:
+        for start in range(len(term)):
+            for end in range(len(term), start + 2, -1):
+                shared = term[start:end]
+                if shared not in ignored and shared in source:
+                    return True
+    return False
 
 
 def _safe_json(content: str) -> Any:
@@ -104,7 +154,17 @@ def _llm_content(model_id: str, prompt: str) -> str:
     model = llms.get(model_id)
     if model is None:
         raise ValueError("所选聊天模型不可用。")
-    response = model(prompt)
+    from openai import APITimeoutError
+
+    response = None
+    for attempt in range(2):
+        try:
+            response = model(prompt, timeout=180)
+            break
+        except APITimeoutError as error:
+            if attempt == 1:
+                raise ValueError("模型请求超时，临时文件内容已保留，请稍后重试核验。") from error
+            time.sleep(1)
     content = getattr(response, "content", "")
     if not isinstance(content, str) or not content.strip():
         raise ValueError("聊天模型没有返回内容。")
@@ -164,7 +224,10 @@ def _pdf_segments(path: Path) -> list[dict[str, Any]]:
     return segments
 
 
-def extract_review_segments(path: Path) -> list[dict[str, Any]]:
+def extract_review_segments(
+    path: Path,
+    progress_callback=None,
+) -> list[dict[str, Any]]:
     if path.suffix.lower() == ".pdf":
         return _pdf_segments(path)
     if path.suffix.lower() == ".docx":
@@ -173,7 +236,10 @@ def extract_review_segments(path: Path) -> list[dict[str, Any]]:
         if not config("MINERU_TOKEN", default=""):
             raise ValueError("图片识别服务尚未配置，请联系管理员配置 MinerU。")
         try:
-            documents = MinerUReader().load_data(path)
+            documents = MinerUReader().load_data(
+                path,
+                progress_callback=progress_callback,
+            )
         except Exception as error:
             logger.warning("Review image OCR failed (%s)", type(error).__name__)
             raise ValueError("图片文字识别失败，请检查图片清晰度或稍后重试。") from error
@@ -220,8 +286,8 @@ def _extract_report_parameters(model_id: str, segments: list[dict[str, Any]]) ->
         return []
 
     extracted: list[dict[str, Any]] = []
-    for offset in range(0, len(candidates), 12):
-        batch = candidates[offset : offset + 12]
+    for offset in range(0, len(candidates), 4):
+        batch = candidates[offset : offset + 4]
         prompt = (
             "你是医疗设备技术报告的参数抽取器。只提取可能与产品规格核对的技术参数，"
             "例如重量、尺寸、压力、流量、电压、功率、温度、型号和范围。忽略日期、页码、编号和一般叙述中的数字。"
@@ -230,7 +296,7 @@ def _extract_report_parameters(model_id: str, segments: list[dict[str, Any]]) ->
             "quote 必须是包含参数名和数值的最短原文连续片段，逐字来自该段。没有可信参数时返回空数组。\n"
             "只返回 JSON，格式为 {\"parameters\":[...]}。\n\n"
             + json.dumps(
-                [{"segment_id": item["id"], "text": item["text"][:5000]} for item in batch],
+                [{"segment_id": item["id"], "text": item["text"][:1800]} for item in batch],
                 ensure_ascii=False,
             )
         )
@@ -280,7 +346,7 @@ def _resolve_authoritative_values(
     parameter_inputs = []
     for parameter in parameters:
         evidence = []
-        for index, document in enumerate(documents_by_parameter.get(parameter["id"], [])):
+        for index, document in enumerate(documents_by_parameter.get(parameter["id"], [])[:3]):
             metadata = document.metadata or {}
             evidence_id = f'{parameter["id"]}:{index}'
             source = {
@@ -288,7 +354,7 @@ def _resolve_authoritative_values(
                 "source": str(metadata.get("file_name") or metadata.get("source") or "知识库文档"),
                 "file_id": metadata.get("file_id"),
                 "page": metadata.get("page_label"),
-                "text": str(document.text or "")[:2800],
+                "text": str(document.text or "")[:1400],
             }
             evidence_by_id[evidence_id] = source
             evidence.append(source)
@@ -667,9 +733,35 @@ def run_review(
 
         is_image = source_path.suffix.lower() in IMAGE_REVIEW_FORMATS
         _set_review_job(job_id, status="识别图片文字" if is_image else "解析文档", progress=10)
-        segments = extract_review_segments(source_path)
+        def report_ocr_progress(status: str, progress: int | None) -> None:
+            _set_review_job(
+                job_id,
+                status=status,
+                progress=progress if progress is not None else 14,
+            )
+
+        segments = job.get("segments") or extract_review_segments(
+            source_path,
+            progress_callback=report_ocr_progress if is_image else None,
+        )
         if not segments:
             raise ValueError("文档中没有可读取的正文或表格。")
+        report_identity = job["name"] + " " + " ".join(
+            segment["text"][:400]
+            for segment in segments[:3]
+        )
+        scoped_sources = [source for source in sources if source.id in search_ids]
+        matching_sources = [
+            source
+            for source in scoped_sources
+            if _product_name_matches(report_identity, source.name)
+        ]
+        updates: dict[str, Any] = {"segments": segments}
+        if matching_sources:
+            search_ids = [source.id for source in matching_sources]
+            updates["knowledge_file_ids"] = search_ids
+            updates["knowledge_files"] = [source.name for source in matching_sources]
+        _set_review_job(job_id, **updates)
 
         settings = app_settings_for_user(application, owner_id)
         settings[f"index.options.{index.id}.num_retrieval"] = 5
@@ -799,3 +891,5 @@ def run_review(
             progress=100,
             error=detail[:600],
         )
+        output_path = Path(job["directory"]) / f"核验批注{source_path.suffix.lower()}"
+        output_path.unlink(missing_ok=True)

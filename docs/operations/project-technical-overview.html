@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>康尚知识问答助手｜项目技术介绍</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #19313b;
+      --body: #2e424a;
+      --muted: #66777d;
+      --line: #d9e4e4;
+      --surface: #fff;
+      --page: #f2f6f4;
+      --teal: #176e70;
+      --teal-dark: #14585d;
+      --teal-soft: #e4f1ef;
+      --gold: #bd8b3b;
+      --gold-soft: #fbf3e5;
+      --code: #f1f5f5;
+      --shadow: 0 14px 36px rgba(25, 49, 59, .055);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+    body {
+      margin: 0;
+      color: var(--body);
+      background: var(--page);
+      font: 16px/1.78 "Microsoft YaHei", "Noto Sans SC", Arial, sans-serif;
+    }
+    a { color: var(--teal); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:hover { color: var(--teal-dark); }
+    .shell { width: min(1220px, calc(100% - 38px)); margin: 28px auto 60px; }
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: 48px 54px 42px;
+      color: #f4fbf8;
+      background: #174f54;
+      border-radius: 15px;
+      box-shadow: var(--shadow);
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      width: 330px;
+      height: 330px;
+      right: -78px;
+      top: -150px;
+      border: 1px solid rgba(255,255,255,.13);
+      border-radius: 50%;
+      box-shadow: 0 0 0 34px rgba(255,255,255,.035), 0 0 0 70px rgba(255,255,255,.025);
+      pointer-events: none;
+    }
+    .overline { margin: 0 0 12px; color: #b7dbd3; font-size: 13px; font-weight: 700; letter-spacing: .12em; }
+    h1 { max-width: 840px; margin: 0; color: white; font-size: clamp(31px, 5vw, 48px); line-height: 1.22; letter-spacing: -.025em; }
+    .hero-intro { max-width: 850px; margin: 18px 0 0; color: #d5e8e4; font-size: 17px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 27px; color: #b7d4ce; font-size: 13px; }
+    .hero-meta span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--gold); }
+    .page-grid { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: start; gap: 22px; margin-top: 22px; }
+    .toc, .section { background: var(--surface); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow); }
+    .toc { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 19px 17px; }
+    .toc h2 { margin: 0 0 10px; font-size: 15px; }
+    .toc ol { margin: 0; padding-left: 21px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .toc li { margin: 6px 0; padding-left: 2px; }
+    .toc a { color: inherit; text-decoration: none; }
+    .toc a:hover { color: var(--teal); }
+    main { min-width: 0; }
+    .section { margin-bottom: 17px; padding: 29px 34px; }
+    .section h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 17px; color: var(--ink); font-size: 24px; line-height: 1.4; }
+    .section h2 .num { color: var(--gold); font: 700 13px/1.2 Arial, sans-serif; letter-spacing: .06em; }
+    h3 { margin: 24px 0 8px; color: var(--teal-dark); font-size: 18px; line-height: 1.45; }
+    h4 { margin: 18px 0 5px; color: var(--ink); font-size: 16px; }
+    p { margin: 10px 0; }
+    .lead { color: #29434a; font-size: 17px; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .keyline { margin: 18px 0; padding: 14px 17px; background: var(--teal-soft); border-left: 3px solid var(--teal); border-radius: 5px; color: #244c4e; }
+    .caution { margin: 18px 0; padding: 14px 17px; background: var(--gold-soft); border-left: 3px solid var(--gold); border-radius: 5px; color: #634d2e; }
+    .architecture { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
+    .layer { min-height: 154px; padding: 15px 14px; background: #f8fbfa; border: 1px solid var(--line); border-top: 3px solid var(--teal); border-radius: 8px; }
+    .layer:nth-child(2) { border-top-color: #6f9a87; }
+    .layer:nth-child(3) { border-top-color: var(--gold); }
+    .layer:nth-child(4) { border-top-color: #8296a0; }
+    .layer strong { display: block; margin-bottom: 6px; color: var(--ink); font-size: 15px; }
+    .layer span { display: block; color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .flow { margin: 19px 0 5px; padding: 0; list-style: none; counter-reset: process; }
+    .flow li { position: relative; margin: 0; padding: 0 0 19px 45px; counter-increment: process; }
+    .flow li::before { content: counter(process); position: absolute; left: 0; top: 0; display: grid; width: 29px; height: 29px; place-items: center; border-radius: 50%; background: var(--teal-soft); color: var(--teal); font: 700 13px Arial, sans-serif; }
+    .flow li:not(:last-child)::after { content: ""; position: absolute; top: 32px; bottom: 0; left: 14px; width: 1px; background: var(--line); }
+    .table-wrap { width: 100%; overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; }
+    table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 14px; line-height: 1.65; }
+    th, td { padding: 11px 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #edf4f2; color: #2a4b4c; font-weight: 700; }
+    tr:last-child td { border-bottom: 0; }
+    td p:first-child { margin-top: 0; }
+    td p:last-child { margin-bottom: 0; }
+    code, pre { font-family: Consolas, "Cascadia Code", monospace; }
+    code { padding: 1px 5px; background: var(--code); border-radius: 4px; color: #315052; font-size: .91em; overflow-wrap: anywhere; }
+    pre { overflow-x: auto; margin: 13px 0; padding: 15px 17px; background: #f4f7f6; border: 1px solid var(--line); border-radius: 8px; color: #294148; font-size: 13px; line-height: 1.6; }
+    ul, ol { padding-left: 24px; }
+    li { margin: 6px 0; }
+    .glossary { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .glossary div { padding: 10px 13px; border-bottom: 1px solid var(--line); }
+    .glossary div:nth-last-child(-n+2) { border-bottom: 0; }
+    .glossary .term { background: #f5f9f7; color: var(--teal-dark); font-weight: 700; }
+    .source-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; padding: 0; list-style: none; }
+    .source-list li { margin: 0; padding: 10px 12px; background: #fafcfb; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+    .source-list a { font-weight: 650; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+    .tag { padding: 3px 9px; background: var(--teal-soft); border-radius: 999px; color: var(--teal-dark); font-size: 12px; }
+    .footer { padding: 14px 8px; color: var(--muted); text-align: center; font-size: 13px; }
+    @media (max-width: 900px) {
+      .page-grid { grid-template-columns: 1fr; }
+      .toc { position: static; max-height: none; }
+      .toc ol { columns: 2; }
+      .architecture { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 580px) {
+      body { font-size: 15px; }
+      .shell { width: calc(100% - 18px); margin: 9px auto 30px; }
+      .hero { padding: 30px 22px 27px; border-radius: 10px; }
+      .hero-intro { font-size: 15px; }
+      .section { padding: 22px 18px; }
+      .section h2 { font-size: 21px; }
+      .architecture, .source-list { grid-template-columns: 1fr; }
+      .layer { min-height: 0; }
+      .glossary { grid-template-columns: 1fr; }
+      .glossary .term { padding-bottom: 3px; border-bottom: 0; }
+      .glossary div:nth-last-child(2) { border-bottom: 0; }
+      .toc ol { columns: 1; }
+    }
+    @media print {
+      body { background: white; font-size: 10.5pt; }
+      .shell { width: 100%; margin: 0; }
+      .hero { padding: 25px; box-shadow: none; print-color-adjust: exact; }
+      .page-grid { display: block; }
+      .toc { display: none; }
+      .section { padding: 20px 22px; box-shadow: none; break-inside: auto; }
+      h2, h3, h4 { break-after: avoid; }
+      .layer, .keyline, .caution { print-color-adjust: exact; }
+      .table-wrap { overflow: visible; }
+      table { min-width: 0; font-size: 9pt; }
+      tr { break-inside: avoid; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <p class="overline">康尚知识问答助手 · 项目技术说明</p>
+      <h1>从一份文档到一条有依据的答案</h1>
+      <p class="hero-intro">这套系统把公司文档处理成可检索的知识片段，再由聊天模型根据检索结果回答问题。对于报告核验，系统会提取报告中的参数，回到指定知识库查证，并把数值差异和出处呈现给使用者。本文按代码里的真实流程解释项目结构、关键技术、数据流向、推理方式和部署边界。</p>
+      <div class="hero-meta">
+        <span>基于当前项目代码整理</span>
+        <span>适用读者：项目使用者、开发者与技术评审</span>
+        <span>项目名称：康尚知识问答助手</span>
+      </div>
+    </header>
+
+    <div class="page-grid">
+      <aside>
+        <nav class="toc" aria-label="文档目录">
+          <h2>内容导航</h2>
+          <ol>
+            <li><a href="#purpose">项目要解决什么问题</a></li>
+            <li><a href="#architecture">系统结构与技术栈</a></li>
+            <li><a href="#document-flow">知识文档如何入库</a></li>
+            <li><a href="#retrieval">检索如何工作</a></li>
+            <li><a href="#answer">模型如何生成回答</a></li>
+            <li><a href="#review">临时报告与图片核验</a></li>
+            <li><a href="#agent">Agent 与工具调用</a></li>
+            <li><a href="#data">数据库、文件与记忆</a></li>
+            <li><a href="#security">用户、权限与安全</a></li>
+            <li><a href="#models">模型配置与费用</a></li>
+            <li><a href="#api">接口与页面功能</a></li>
+            <li><a href="#operate">运行与日常操作</a></li>
+            <li><a href="#limits">能力边界与后续方向</a></li>
+            <li><a href="#glossary">技术概念词汇表</a></li>
+            <li><a href="#source-map">代码阅读入口</a></li>
+          </ol>
+        </nav>
+      </aside>
+
+      <main>
+        <section class="section" id="purpose">
+          <h2><span class="num">01</span>项目要解决什么问题</h2>
+          <p class="lead">康尚知识问答助手把散落在说明书、产品资料和技术报告中的信息，变成可按权限检索、能显示来源、可持续维护的知识服务。</p>
+          <p>传统文件夹保存的是文件本身。员工要先知道资料在哪、再翻页搜索、最后判断数据是否适用于手头的型号。这个项目在文件上传后提取正文和结构，把文档切成较小片段并生成向量。员工用自然语言提问时，系统先找出可能相关的片段，再把片段和问题交给聊天模型。答案页面会展示引用来源和相关段落，帮助使用者回到原文确认。</p>
+          <p>项目还提供一条独立的临时报告核验流程。聊天附件可以是待检查的报告或图片，系统从中提取参数，针对用户有权限访问的标准文档检索依据，比较数值、单位和范围，并给出差异原因。临时附件保留在核验任务目录内，不会因为上传到聊天中就加入标准知识库。</p>
+          <div class="tag-row"><span class="tag">标准资料统一管理</span><span class="tag">语义与全文检索</span><span class="tag">有来源的问答</span><span class="tag">参数比对</span><span class="tag">按用户控制权限</span></div>
+        </section>
+
+        <section class="section" id="architecture">
+          <h2><span class="num">02</span>系统结构与技术栈</h2>
+          <p>系统由浏览器界面、Python API、RAG 与 Agent 组件、模型服务和多类数据存储组成。各层通过 HTTP、服务内 Python 调用和存储接口衔接。</p>
+          <div class="architecture" role="img" aria-label="浏览器前端通过 FastAPI 调用业务服务，业务服务连接模型与数据存储">
+            <div class="layer"><strong>浏览器界面</strong><span>React、Vite、JavaScript、CSS。承担登录、聊天、附件、知识库、用户偏好和管理员设置。</span></div>
+            <div class="layer"><strong>API 与业务服务</strong><span>Python、FastAPI、Pydantic、SQLModel、SQLAlchemy。处理鉴权、请求校验、检索权限、任务、对话和管理接口。</span></div>
+            <div class="layer"><strong>RAG 与 Agent</strong><span>Kotaemon 组件、TheFlow、LlamaIndex 存储适配。执行文档解析、切片、检索、重排、提示词组装和工具推理。</span></div>
+            <div class="layer"><strong>模型与持久数据</strong><span>Qwen 兼容 API、Embedding、可选重排和 MinerU。数据分别落在关系库、原始文件、DocStore 和 VectorStore。</span></div>
+          </div>
+          <p><strong>前端。</strong>React 负责交互，Vite 负责本地开发与生产构建。页面代码集中在 <code>frontend/src/main.jsx</code>，样式在 <code>frontend/src/style.css</code>，Markdown 和公式渲染拆在独立组件中。</p>
+          <p><strong>后端。</strong>FastAPI 将功能拆成认证、对话、知识库、核验、模型、偏好、评测、MCP 和管理员路由。SQLModel 与 SQLAlchemy 访问关系数据库，Pydantic 对请求数据做类型和范围校验。</p>
+          <p><strong>组件框架。</strong>Kotaemon 提供 Document、BaseComponent、Embedding、Indexing、Retrieval、Tool 等接口。TheFlow 用于设置加载、组件配置和流程组合。LlamaIndex 的 reader、向量库接口等承担文档解析与存储适配。项目的问答流程由自己的业务代码编排，不是让模型直接访问数据库。</p>
+          <p>代码保留两个可选的网页启动入口。<code>app.py</code> 启动基于 Gradio 的界面，<code>api_app.py</code> 启动 FastAPI 并托管构建后的 React 文件。它们连接同一项目中的 Python 知识处理组件，启动方式和 API 路由则不同。代码库还包含 GraphRAG、LightRAG 和 NanoGraphRAG 索引实现，这些图索引需要启用相应配置、依赖和数据目录，普通文件问答的主路径仍由 FileIndex 负责。</p>
+          <div class="keyline">读代码时可以从这条主线入手：<code>api_app.py</code> → <code>ktem/api/app.py</code> → <code>routers</code> → <code>services/chat.py</code> → <code>reasoning</code> 与 <code>index/file</code> → <code>kotaemon/indices</code>、<code>storages</code> 和模型适配器。</div>
+        </section>
+
+        <section class="section" id="document-flow">
+          <h2><span class="num">03</span>知识文档如何入库</h2>
+          <p>知识库页面接收标准资料。批量上传接口先校验文件扩展名、文件名、批次数量和单文件大小，再把文件复制到应用数据目录的暂存批次中，创建一条持久任务记录。后台 worker 领取任务后，按扩展名选择 Reader 并运行索引流程。</p>
+          <ol class="flow">
+            <li><strong>识别文件格式。</strong>FileIndex 根据扩展名从 reader 映射中选择解析器。默认入口覆盖 PDF、Office 文档、表格、网页、文本和图片等格式。自定义 reader 模式可接入 Adobe、Azure Document Intelligence、Docling、PaddleOCR 结构解析或 PaddleOCR-VL。配置允许上传某扩展名只表示接口接受该类型，是否成功解析仍取决于 reader 与服务器依赖。</li>
+            <li><strong>解析正文和版面信息。</strong>Reader 输出 Document 对象。Document 不只是文字，还带文件名、页码、类型、表格或图片等 metadata。后续检索和证据展示依赖这些字段定位来源。</li>
+            <li><strong>切片。</strong>当前默认使用 TokenSplitter。代码默认切片长度为 1024 个 tokenizer 单位，重叠为 256，主要在段落分隔处切分，并用换行、句点和零宽空格作为备用边界。开发者可通过 <code>FILE_INDEX_PIPELINE_SPLITTER_CHUNK_SIZE</code> 和 <code>FILE_INDEX_PIPELINE_SPLITTER_CHUNK_OVERLAP</code> 覆盖默认值，当前 React 设置页没有把这两个参数作为普通用户选项呈现。</li>
+            <li><strong>保留原件和文本节点。</strong>原始文件复制到 FileStorage 下，文件内容的 SHA-256 用作路径名。每个文本片段及其 metadata 写入 DocStore。SQL Index 表记录来源文件 ID 和节点 ID 的对应关系。</li>
+            <li><strong>生成向量。</strong>Embedding 模型把每个切片编码为数值向量。VectorStore 保存向量及其节点 ID，SQL Index 表再保存向量关系。Embedding 批次默认最多 20 条，以兼容 DashScope 等接口的输入限制，环境变量 <code>KH_EMBEDDING_BATCH_SIZE</code> 可下调。</li>
+            <li><strong>确认索引结果。</strong>后台任务记录每个文件的阶段和状态。完整索引完成后暂存副本清理。失败任务保留暂存文件以便重试；进程重启后，系统验证暂存路径再恢复任务。</li>
+          </ol>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>对象</th><th>保存内容</th><th>用途</th></tr></thead>
+              <tbody>
+                <tr><td>Source 表</td><td>文件 ID、名称、哈希路径、大小、上传用户、可见范围、解析器等信息</td><td>文件列表、权限过滤、下载和文件生命周期管理</td></tr>
+                <tr><td>原始文件</td><td>上传的文件二进制内容</td><td>下载、重新解析、原文核对和归档</td></tr>
+                <tr><td>DocStore</td><td>文本切片、片段 ID 和 metadata，并建立全文索引</td><td>返回原文片段、全文检索、来源与页码展示</td></tr>
+                <tr><td>VectorStore</td><td>切片向量和关联 ID</td><td>语义相似度检索</td></tr>
+                <tr><td>Index 表</td><td>Source 与 document/vector 节点之间的关系</td><td>按文件限定候选节点、删除索引和检查入库完成情况</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>更改切片长度或重叠量后，应重新索引已有文档，避免同一知识库中混用不同切片策略。</p>
+          <p><strong>图片进入标准知识库时</strong>由所选 Reader 负责 OCR、图片说明或版面提取。聊天附件则走单独的 MinerU 临时核验流程。两条路径解决的问题不同，前者生成可长期检索的标准知识，后者保存待核对材料并限制其作用范围。</p>
+        </section>
+
+        <section class="section" id="retrieval">
+          <h2><span class="num">04</span>检索如何工作</h2>
+          <p>回答质量首先取决于有没有找到合适的证据。项目在真正检索前，会由选定的聊天模型判断问题是否依赖公司内部知识。问当前日期、常规计算、简单单位换算等可由本地代码直接回答。产品规格、操作说明和已上传文档相关问题才进入知识库检索。判断服务失败时，代码采取进入检索的保守处理。</p>
+          <p>检索开始前，API 会按当前用户筛出其拥有的私有文件和公开文件。用户选择全部文档时，只把可访问的文件 ID 交给 Retriever；用户指定文件时，后端会再次核对权限。随后 SQL Index 将文件 ID 转为片段 ID 范围，向量或全文查询都被限制在这个范围中。</p>
+          <h3>三种检索模式</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模式</th><th>实际动作</th><th>适合的问题</th><th>主要限制</th></tr></thead>
+              <tbody>
+                <tr><td>向量检索</td><td>将问题编码为向量，按向量相似度从 VectorStore 召回片段，再从 DocStore 读取文字。</td><td>用户用不同说法表达同一个概念，或问题与原文用词不完全相同。</td><td>取决于 Embedding 的语言和领域能力。精确型号、编号和小数可能需要全文结果补充。</td></tr>
+                <tr><td>全文检索</td><td>在 LanceDB DocStore 的文本字段上查询 FTS 索引，不对查询问题生成向量。</td><td>产品型号、零件编号、术语、原文关键词和精确数字。</td><td>依赖词项匹配。当前索引 tokenizer 配置为 <code>en_stem</code>，中文语料与产品编码应使用实际样本评估。</td></tr>
+                <tr><td>混合检索</td><td>向量和全文检索并行运行，再用 Reciprocal Rank Fusion 汇总两路排名。</td><td>同时需要语义相似和型号词项命中的问题。当前默认模式。</td><td>融合算法整合排名，不会自动判断不同文件之间哪个版本最权威。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>混合检索的 RRF 分数由两路排名累加而来，当前实现采用 <code>1 / (60 + rank)</code>。同一个片段在向量与全文结果中都排得靠前，就会获得较高的融合排名。系统先扩展候选，再按用户设置截取最终 Top K。</p>
+          <h3>重排、多样化和表格补取</h3>
+          <p><strong>重排序。</strong>检索器先用较快的方法召回候选，重排模型再依据查询与候选文本的相关性调整顺序。它不创建新知识，也不改变原文。是否启用、使用哪个重排模型取决于模型已配置和用户设置。</p>
+          <p><strong>LLM 相关性评分。</strong>可选的相关性评分组件进一步评估候选上下文，结果用于排序或提示检查。它会增加模型请求量，不应与普通向量分数混为一谈。</p>
+          <p><strong>MMR。</strong>最大边际相关性在相关性和候选多样性之间作平衡，避免 Top K 全部来自几乎相同的句子。产品参数核对需要完整保留证据时，应结合数据特点判断是否开启。</p>
+          <p><strong>表格补取。</strong>若已检索到带页码的片段，可按文件和页码补取同页表格数据。这样能把表头和参数值放在一起，减少单独切片丢失列含义的风险。</p>
+          <div class="keyline">全文索引常被称为倒排索引。它保存“词项出现在哪些记录中”的映射，适合快速找包含某个词的文档。向量索引保存“向量空间中的邻近关系”，适合找语义相近内容。两种索引解决的问题不同，混合检索再把结果合并。</div>
+        </section>
+
+        <section class="section" id="answer">
+          <h2><span class="num">05</span>模型如何生成回答与引用</h2>
+          <p>普通问答完成检索后，Evidence Pipeline 会把候选片段组织成文本、表格或图片上下文。聊天模型收到的是用户问题、最近若干轮对话、检索证据和语言要求。默认提示词要求依据资料回答；证据不足时说明资料没有提及，避免把模型的通用知识伪装成公司文件结论。</p>
+          <p>聊天响应通过 Server-Sent Events（SSE）流式传回浏览器。API 把模型输出拆成 <code>token</code> 事件，证据整理完成后再发送 <code>evidence</code>，最后用 <code>done</code> 标记回答结束并保存对话。若模型不支持流式接口，底层会回退到一次性生成。</p>
+          <p>引用数据带有来源文件、页码、文件 ID、片段摘录和检索分数等 metadata。前端可以呈现可读的检索依据并关联到对应文件。引用展示说明“系统把哪些片段交给模型”，不等于证明模型的每个句子都被这些片段严格蕴含，因此仍要查看原文和文件版本。</p>
+          <h3>答案中的历史上下文</h3>
+          <p>对话消息存入数据库中的 Conversation JSON。普通问答默认把最近 5 轮交给答案模型，轮数由推理设置控制；内部问题路由判断另取最近 3 轮作为语境。ReAct 和 ReWOO 会把问题、工具结果或计划写入本轮 Agent 的工作上下文，并按各自的 token 预算裁剪工具输出。</p>
+          <p>当前实现没有一套独立的“长期记忆数据库”，也没有把跨会话对话自动向量化并检索的机制。重新打开同一会话时，数据库中保存的历史消息会加载回来；创建新的会话时，不会自动把另一个会话的内容当作记忆。系统主要采用限定最近轮数和裁剪上下文的方式管理长度，不会自动总结整段历史并替换旧消息。</p>
+        </section>
+
+        <section class="section" id="review">
+          <h2><span class="num">06</span>临时报告与图片核验</h2>
+          <p>知识库中的标准文档是比对依据。聊天附件是待核验对象。核验接口将报告文件写进应用数据目录的独立任务文件夹，任务按用户绑定并设置约两小时保留期限。此文件夹与知识库的 FileStorage 分离，报告不会因为聊天上传而自动建立长期索引。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>附件类型</th><th>读取方式</th><th>定位与输出</th></tr></thead>
+              <tbody>
+                <tr><td>PDF</td><td>PyMuPDF 读取文本层，按页建立段落记录。扫描件若没有可读文本层，会提示当前无法定位。</td><td>记录页码和参数文本位置。只有唯一匹配时才在导出副本中标注。</td></tr>
+                <tr><td>DOCX</td><td>python-docx 读取普通段落与表格单元格，并保留段落、行列索引。</td><td>评论和高亮尽量锚定到具体参数所在文本。输出为新的带批注副本。</td></tr>
+                <tr><td>PNG、JPEG、WebP</td><td>调用 MinerU 云服务上传图片、轮询识别结果并提取 Markdown 文本。</td><td>以识别出的文字片段和行号呈现差异。图片没有可写批注层，因此通过页面文字报告差异。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>核验流程先筛出含数字的片段，再由聊天模型抽取可能属于技术规格的参数。每批最多处理 4 个片段，单份报告最多收集 100 项。系统按“型号、参数名、报告值”构造检索词，从用户可访问的知识库限定文件中取回最多 5 个候选片段。若报告名称或内容能与特定产品文档名匹配，会缩小检索范围。随后模型按每项最多 3 个候选片段提取知识库数值和原文摘录，程序检查摘录是否确实包含该数值，再进行比较。</p>
+          <p>数值比较由程序执行。它会识别一组常见单位，把相同物理量转换到统一尺度后再比较数值、区间或公差。结果分为“匹配”“不一致”“知识库依据冲突”“未找到依据”和“无法确认”。单位无法解析、型号适用性不清或证据不足时，系统不直接判为错误。</p>
+          <p><strong>图片 OCR 依赖 MinerU Token 和网络服务。</strong>图片原件会发送给 MinerU，不是在本机离线识别。识别时间取决于文件大小、页数和云端排队状况。PDF 扫描件目前走 PDF 文本层读取，代码没有在该核验路径中自动把扫描 PDF 转成图像后再送 MinerU。</p>
+          <div class="caution">参数核验结果是资料比对提示，不是自动改写原报告。只有 PDF 和 DOCX 在当前实现中支持生成带标注副本。Excel、CSV、PPT 等虽可能属于知识库上传支持格式，并不因此自动获得临时参数核验和批注能力。</div>
+        </section>
+
+        <section class="section" id="agent">
+          <h2><span class="num">07</span>Agent 与工具调用</h2>
+          <p>Agent 不是一个额外的大模型，而是“模型、提示词、工具定义、执行器、循环控制和结果整理”组成的程序。模型根据当前问题选择动作，执行器检查动作名称并调用实际 Python 工具，再把工具输出作为观察结果交还模型，直到模型给出结论或达到调用上限。</p>
+          <h3>项目里的推理方式</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>方式</th><th>程序执行方式</th><th>适合情形</th></tr></thead>
+              <tbody>
+                <tr><td>简单问答</td><td>先判断是否需要知识库，再检索候选证据，把问题、近期历史与证据交给聊天模型生成回答。</td><td>产品说明、操作步骤、资料查找和多数常见提问。通常应作为默认方式。</td></tr>
+                <tr><td>复杂问题拆解</td><td>把问题拆成子问题，逐项检索并回答，再汇总结果。</td><td>问题包含多个产品、多个条件或多个互相关联的知识点时。</td></tr>
+                <tr><td>ReAct</td><td>模型交替产生 Thought、Action、Action Input；程序运行工具并把 Observation 返回给模型。最多运行到配置的轮数，上限受代码约束。</td><td>需要根据第一步结果再决定下一步查询什么的任务。</td></tr>
+                <tr><td>ReWOO</td><td>Planner 先一次性产出计划与工具调用依赖关系，Worker 按依赖层并行执行，Solver 汇总证据。代码限制工具调用预算并发执行。</td><td>步骤可以预先列出、部分工具互不依赖的多项查询。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>可用工具与扩展方式</h3>
+          <p>内置工具包括当前日期和时间、四则运算、常见单位换算、知识库文档搜索和规格参数查询。时间和部分计算问题由本地代码直接回答，不需要模型调用外部服务。Agent 模式也会自动加入时间、计算和规格查询工具，使模型在运行时可以自行决定是否使用。</p>
+          <p>工具通过 <code>BaseTool</code> 统一封装。工具向 Agent 提供名称、描述、参数模型和执行方法。内置工具在推理模块的注册表里创建，Agent 初始化时组合选定工具。MCP 工具由管理 API 保存服务连接信息，再按 stdio 或 SSE 连接服务、读取工具说明并转成 BaseTool。</p>
+          <p>当前代码也包含 Google Search 和 Wikipedia 等可选工具实现。是否可用取决于对应配置、工具选择和外部网络。MCP 服务由管理员配置，调用有超时控制。Agent 工具调用审计记录用户、会话、工具名、成功状态、执行耗时和参数哈希，不保存原始参数正文。这样可以统计工具是否经常失败，又减少敏感查询直接进入审计表的机会。</p>
+          <div class="caution">MCP stdio 服务运行在服务器进程所在机器。配置启动命令和环境变量相当于授予该服务相应的本机运行能力，应由管理员控制可执行程序、参数和凭据。</div>
+        </section>
+
+        <section class="section" id="data">
+          <h2><span class="num">08</span>数据库、文件与记忆</h2>
+          <h3>数据分布</h3>
+          <p>当前默认采用 SQLite 保存关系数据，LanceDB 保存文本节点和全文索引，Chroma 保存向量，普通文件系统保存原文件、上传暂存和临时核验任务。四类数据各自有独立职责，因此只复制一个数据库文件并不能完整恢复知识库。</p>
+          <pre>应用数据根目录
+├─ api-session.secret       会话签名和默认模型密钥派生材料
+└─ user_data/
+   ├─ sql.db                用户、会话、偏好、模型配置及知识库关系表
+   ├─ api_tasks.db          上传、核验任务、速率限制和工具审计
+   ├─ files/index_<id>/     原始知识文档，文件内容按哈希命名
+   ├─ docstore/             LanceDB 文本节点与 FTS 索引
+   ├─ vectorstore/          Chroma 向量集合
+   ├─ api_upload_jobs/      知识库入库暂存文件
+   └─ api_review_jobs/      临时核验原件和中间结果</pre>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>数据类别</th><th>保存位置与结构</th><th>生命周期</th></tr></thead>
+              <tbody>
+                <tr><td>用户与登录</td><td>SQLModel User 表，密码经 bcrypt 处理。</td><td>管理员可管理用户与重置密码；注册是否开放受配置控制。</td></tr>
+                <tr><td>对话</td><td>Conversation 表的 JSON 字段保存消息、选择状态、引用材料和会话状态。</td><td>按用户隔离；管理员设置的保留期可清理过期会话。</td></tr>
+                <tr><td>个人偏好</td><td>Settings 表的 JSON 保存语言、推理方式、检索方式、模型选择、引用和历史轮数等。</td><td>同一账号再次登录会载入。偏好不等于自动总结出来的个人记忆。</td></tr>
+                <tr><td>标准知识库</td><td>原件目录、Source/Index 关系表、LanceDB DocStore、Chroma VectorStore。</td><td>上传时按公开或私有权限设置；管理员保留期可清理源文件及索引关联数据。</td></tr>
+                <tr><td>临时核验</td><td>任务记录和 <code>api_review_jobs</code> 内的原件、片段及导出批注副本。</td><td>任务有独立短期限，默认约两小时后清理。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>短期上下文、长期记忆和会话连续性</h3>
+          <p><strong>短期上下文</strong>指本轮问题、最近几轮消息、检索证据和 Agent 本轮工具结果。普通问答默认带最近 5 轮，推理设置可以调整。ReAct 和 ReWOO 还会限制工具输出长度，避免单次观察无限扩大提示词。</p>
+          <p><strong>用户偏好</strong>是明确保存的配置，例如所选模型、语言和检索参数。它在同一账号的后续请求中被重新读取。</p>
+          <p><strong>长期记忆</strong>目前没有独立实现。系统不会把用户说过的事实自动提炼成跨会话记忆，也不会在新会话中自动搜索旧会话。跨会话能力是通过数据库保存对话，并由用户重新打开原会话来继续，而不是自动把全部历史合并到每个新问题。</p>
+          <p><strong>上下文压缩</strong>当前主要是按轮数取最近消息、限制检索证据的最大长度、裁剪 Agent 工具结果。没有完整的历史摘要生成和旧消息归档替换流程。需要超长项目讨论时，用户应保留在同一会话中并明确关键背景，或建立显式的项目摘要能力。</p>
+        </section>
+
+        <section class="section" id="security">
+          <h2><span class="num">09</span>用户、权限与安全</h2>
+          <p>API 使用 Starlette SessionMiddleware 设置会话 Cookie，并由 <code>current_user</code> 与管理员依赖保护接口。每个会话按用户 ID 查询；知识库检索、文件列表、下载、重命名和删除在服务端检查文件所有者及可见范围。前端隐藏按钮只是交互表现，真正权限判断发生在后端。</p>
+          <p>文件可见范围分为私有和公开。私有文件只对上传者可见。公开文件可以被其他登录用户检索和查看，但只有上传者能重命名、更改公开设置或删除。旧记录没有明确公开标记时按私有处理。</p>
+          <p>新密码使用 bcrypt；历史 SHA-256 密码在首次成功登录时升级。首次注册的账号会获得管理员标记，因此开放注册前应结合公司的账号管理要求调整注册策略。登录和注册请求有基于客户端与账号的速率限制。模型 API Key 和 MCP URL、环境变量用 Fernet 加密后保存，并通过接口返回脱敏信息。默认加密材料来自应用会话密钥；自定义加密密钥必须另行保管。</p>
+          <p>管理员可设置数据保留期。0 表示不自动按天清理，非零值由每日后台任务清理过期对话和知识文件，并删除相关节点、向量和原始副本。临时核验有自身两小时期限。保留期、备份周期和公司档案要求需要一致管理。</p>
+          <div class="caution"><strong>数据出站边界。</strong>使用远程 Qwen 等模型时，问题文本和检索到的证据会发往模型服务商。临时图片核验会将图片上传到 MinerU。OpenAI 兼容接口只说明客户端协议兼容，不代表数据在本机处理。部署前应确认公司数据分级与服务商的数据处理要求。</div>
+          <p class="muted">当前认证 API 代码包含 SMTP 邮箱验证或找回流程，但只有配置邮件服务器后才能发送邮件。是否在产品页面启用取决于前端入口和部署配置。</p>
+        </section>
+
+        <section class="section" id="models">
+          <h2><span class="num">10</span>模型配置、分工与费用</h2>
+          <p>聊天模型、Embedding 模型和重排模型由各自的管理器加载，分别保存到关系数据库的模型表。三类模型解决不同问题，可以来自不同提供商。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>模型类别</th><th>调用时机</th><th>项目示例</th><th>成本主要来自</th></tr></thead>
+              <tbody>
+                <tr><td>聊天模型</td><td>判断是否检索、生成答案、抽取报告参数、Agent 决策和结果总结。</td><td><code>QWEN_CHAT_MODEL=qwen-plus</code>，或管理员在页面中添加 OpenAI 兼容模型。</td><td>输入和输出 Token、请求次数、并发和模型计费等级。</td></tr>
+                <tr><td>Embedding 模型</td><td>每个新片段入库时生成向量；每个向量查询问题也会生成查询向量。</td><td><code>QWEN_EMBEDDING_MODEL=text-embedding-v3</code>。</td><td>入库总文本量、重建索引次数和查询请求量。</td></tr>
+                <tr><td>重排模型</td><td>初步召回后比较候选片段与问题，调整候选顺序。</td><td>项目管理器可加载 Cohere、VoyageAI、TEI 等适配器；管理员 API 的添加路径需核对具体供应商配置。</td><td>每次需要排序的候选数量、请求次数和供应商计费方式。</td></tr>
+                <tr><td>OCR 与文档解析服务</td><td>聊天临时图片进入核验时由 MinerU 识别图片文字。</td><td><code>MINERU_TOKEN</code>、Base URL、模型版本、语言和超时。</td><td>服务商套餐、图片量、页数与网络传输。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Qwen 通过 OpenAI SDK 兼容协议接入。聊天和 Embedding 分别使用不同 model 配置，底层适配器类型虽然叫 OpenAI-compatible，实际服务地址和密钥可以指向 DashScope。远程接口使用费由模型服务提供商决定；本项目代码本身不因设置 API Key 而收取模型费用。</p>
+          <p>向量由某一 Embedding 模型生成后属于特定向量空间。更换 Embedding 模型或输出维度后，不能只更改查询配置并继续用旧向量。需要重新为知识片段生成向量，再切换到新集合，否则新旧向量不可比较。</p>
+          <p>模型密钥应放入受控环境变量或管理员模型配置，不写入报告、截图、版本控制和普通日志。工作区提供的 <code>.env.example</code> 是配置模板，不包含可用密钥。</p>
+        </section>
+
+        <section class="section" id="api">
+          <h2><span class="num">11</span>页面功能与 API 组成</h2>
+          <p>React 页面通过 <code>/api/v1</code> 访问 FastAPI。页面按聊天、知识库、设置、帮助和管理员用户管理等工作分区。聊天中的检索范围、模型、推理方式和临时文件状态与后端同一套会话及知识库接口连接。</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>接口组</th><th>主要职责</th><th>典型业务流程</th></tr></thead>
+              <tbody>
+                <tr><td><code>/auth</code></td><td>登录、注册、退出、密码修改与账号验证相关 API。</td><td>建立 Cookie 会话，并提供账号状态。</td></tr>
+                <tr><td><code>/conversations</code></td><td>创建、读取、重命名和删除会话，提供普通与高级聊天请求。</td><td>聊天使用 SSE 返回流式内容与引用。</td></tr>
+                <tr><td><code>/indexes</code></td><td>索引列表、文件列表、批量上传任务、文件下载、权限设置、重命名和删除。</td><td>用户上传标准文档并查看入库进度。</td></tr>
+                <tr><td><code>/reviews</code></td><td>提交临时文件核验、查看任务状态、重试、预览原件和下载批注副本。</td><td>聊天附件不进入标准文件集合。</td></tr>
+                <tr><td><code>/preferences</code></td><td>读取和保存个人模型、检索、语言、推理和历史轮数偏好。</td><td>配置按账号持久化。</td></tr>
+                <tr><td><code>/models</code></td><td>读取模型清单，管理员添加聊天、Embedding 或重排模型。</td><td>新增模型参数经校验后保存并脱敏展示。</td></tr>
+                <tr><td><code>/evaluation</code></td><td>对一组查询与预期相关文件执行检索评估。</td><td>输出 Recall@K、MRR、来源精确率和命中文档。</td></tr>
+                <tr><td><code>/admin</code>、<code>/admin/mcp-servers</code></td><td>平台保留期、Agent 工具审计和 MCP 服务配置管理。</td><td>管理员查看留痕并维护服务端工具连接。</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>检索评测以“相关文件 ID”作为标注答案，当前计算 Recall@K、MRR 和来源精确率。它适合比较检索设置和模型变更前后的召回结果。它尚不等同于答案引用准确率，也没有一套内置的图形化评测工作台；评测样本是否覆盖真实业务问题仍由使用者准备。</p>
+        </section>
+
+        <section class="section" id="operate">
+          <h2><span class="num">12</span>如何运行和使用</h2>
+          <h3>首次启动前</h3>
+          <ol>
+            <li>使用项目支持的 Python 版本创建环境并安装锁文件指定的依赖。</li>
+            <li>在 <code>.env</code> 配置 Qwen API Base、API Key、聊天模型和 Embedding 模型。实际使用远程模型时不需要启动 Ollama。</li>
+            <li>确认 MinerU Token 是否需要。没有配置 MinerU 时，图片临时核验会因缺少 OCR 服务而失败，但文字类问答仍可使用。</li>
+            <li>构建 React 页面后，从项目根目录运行 <code>python api_app.py</code>。API 默认监听 8000 端口，脚本会打印本机和局域网访问地址。</li>
+          </ol>
+          <pre>Set-Location E:\SVN\kotaemon-main
+.\.venv\Scripts\python.exe -Xutf8 api_app.py</pre>
+          <p><code>scripts/start_new.ps1</code> 会先构建前端，再调用 <code>api_app.py</code>。项目另有 <code>python app.py</code> 的 Gradio 入口，使用该入口时页面由 Gradio 组件构成。</p>
+          <h3>日常使用顺序</h3>
+          <ol>
+            <li>管理员确认模型、Embedding、检索方式和保留期。</li>
+            <li>在知识库页面上传被认可为标准依据的文档，并选择私有或公开范围。</li>
+            <li>等文件显示索引完成后，到聊天页选择全部可访问文件或勾选目标文件。</li>
+            <li>提出一个明确问题，查看流式回答和右侧引用来源。涉及关键参数时，打开引用材料确认具体型号、版本和适用条件。</li>
+            <li>核对新报告时，把它作为聊天临时附件上传。等待识别完成后提问，查看参数判定和证据。系统不会把该临时附件当成标准知识写入。</li>
+          </ol>
+          <h3>备份与恢复</h3>
+          <p>停掉应用和索引写入后，使用 <code>scripts/knowledge_data.py backup</code> 创建快照，再运行 <code>verify</code> 校验哈希与 SQLite 完整性。恢复时指定一个尚不存在的新目录，然后在隔离环境启动系统并抽查登录、文件列表、原文下载、检索和引用。<code>--offline</code> 只是操作者确认，脚本不会自动阻止其他进程写入。</p>
+        </section>
+
+        <section class="section" id="limits">
+          <h2><span class="num">13</span>能力边界与项目价值</h2>
+          <h3>现在可以解决的业务问题</h3>
+          <ul>
+            <li><strong>减少资料查找时间。</strong>员工用问题描述目标，系统从可访问的文档集合中寻找片段并展示来源。</li>
+            <li><strong>提高参数复核效率。</strong>把报告中的数字、单位和型号拿到标准资料里核对，标出有明确差异的值，并为证据不足的情况保留人工判断。</li>
+            <li><strong>把权限跟资料关联。</strong>公开文件可以共享检索，私有文件受上传用户限制，接口层再次检查可见范围。</li>
+            <li><strong>让检索效果可以度量。</strong>评测 API 可用固定查询和相关文件标注观察 Recall、MRR 和来源精确率。</li>
+            <li><strong>让工具行为可追踪。</strong>Agent 的工具执行会留下精简审计信息，MCP 可接入企业批准的专用工具。</li>
+          </ul>
+          <h3>在扩大使用范围前要解决的工程问题</h3>
+          <p>当前默认数据结构适合单机开发和单实例运行。任务队列是本地 SQLite 文件，原始文件和存储接口以文件系统路径为中心，项目没有内建对象存储适配层，不能据此推断已完成多节点部署。数百名员工同时使用时，需要为数据库并发、共享对象存储、任务队列、向量服务、备份快照与监控设计统一方案。</p>
+          <p>文档格式清单表示允许进入解析链路，不保证每份文件都能得到正确文字。加密文件、扫描件、复杂表格、低清图片和缺少解析依赖的 Office 文件都需要样本测试。生产知识库还要管理文档版本、生效日期、重复文件、过期标准和冲突处理，否则系统可能召回过时资料。</p>
+          <p>生成模型具有概率性。提示词要求它依据证据回答，但仍要通过有标注的评测集、引用核验和用户反馈检验。系统不能把“有引用”直接解释成“结论一定正确”。</p>
+          <p>现有检索评测给出召回和来源层面的指标，尚未自动判定答案中的每个引用是否真正支持对应句子。多用户压测、PostgreSQL 迁移演练、对象存储适配和生产恢复演练也必须在目标环境中完成。</p>
+          <div class="keyline">项目真正可积累的价值在于把“标准资料、参数证据、适用权限、模型答案和引用来源”放进同一条可检查的流程。模型可以更换，知识质量、版本治理和评测数据才决定系统能否长期可信。</div>
+        </section>
+
+        <section class="section" id="glossary">
+          <h2><span class="num">14</span>技术概念词汇表</h2>
+          <div class="glossary">
+            <div class="term">RAG</div><div>检索增强生成。先从知识库取回材料，再把材料交给生成模型作答，减少回答与企业资料脱节。</div>
+            <div class="term">Reader</div><div>文件解析器。读取 PDF、Word、表格或图片并输出文字、表格、页码和结构信息。</div>
+            <div class="term">Chunk / 切片</div><div>把长文拆成适合检索和模型处理的小段。切得过大容易带入无关内容，切得过小容易丢失参数与表头关系。</div>
+            <div class="term">Overlap / 重叠</div><div>相邻切片共享一小段内容，让跨边界的句子或参数在至少一个切片中保持完整。</div>
+            <div class="term">Embedding</div><div>把文本转换为一串数字向量。语义相近的文本在向量空间中通常距离更近，便于处理不同说法的同一问题。</div>
+            <div class="term">VectorStore</div><div>保存向量并执行近邻查询的存储。它找的是向量相似，不等同于数据库的精确文字搜索。</div>
+            <div class="term">DocStore</div><div>保存原始文本切片及 metadata 的存储，也可建立全文检索索引。查询结果通过节点 ID 从这里取回可读文字。</div>
+            <div class="term">倒排索引</div><div>从词项映射到包含该词的文档或片段，支持快速全文查词。精确编码和术语常依赖这类检索。</div>
+            <div class="term">RRF</div><div>Reciprocal Rank Fusion。根据多个检索列表中的名次加权融合，不直接要求向量分数和全文分数处于同一量纲。</div>
+            <div class="term">MMR</div><div>最大边际相关性。选结果时兼顾问题相关性和结果之间的差异，降低返回一组重复片段的概率。</div>
+            <div class="term">Reranker</div><div>重排器。对已召回的候选再做一次相关性排序，不能召回根本没有进入候选集的资料。</div>
+            <div class="term">SSE</div><div>Server-Sent Events。服务器持续把生成的回答片段推送到浏览器，页面可以边生成边显示。</div>
+            <div class="term">ReAct</div><div>Reasoning and Acting。让模型逐步提出思考、工具动作和工具输入，再根据观察结果决定下一步。</div>
+            <div class="term">ReWOO</div><div>Reasoning Without Observation。先规划多步工具调用，再运行可并行的步骤，最后把工具结果交给求解阶段汇总。</div>
+            <div class="term">MCP</div><div>Model Context Protocol。用相对统一的协议向模型应用发现并调用外部工具，项目支持管理员配置的 stdio 和 SSE 服务。</div>
+            <div class="term">SQL Index 关系表</div><div>保存文件源 ID 和文档节点、向量节点之间的对应关系，供权限过滤、范围检索、删除和索引状态检查使用。</div>
+          </div>
+        </section>
+
+        <section class="section" id="source-map">
+          <h2><span class="num">15</span>从哪里继续读代码</h2>
+          <p>下面这些文件分别对应项目的主要入口和核心技术路径。按照“启动 → 请求 → 服务 → 检索 → 存储”的次序阅读，可以快速建立代码地图。</p>
+          <ul class="source-list">
+            <li><a href="../../api_app.py">api_app.py</a><br>React 页面所用 FastAPI 服务的启动入口和数据目录初始化。</li>
+            <li><a href="../../app.py">app.py</a><br>Gradio 界面的启动入口。</li>
+            <li><a href="../../frontend/src/main.jsx">frontend/src/main.jsx</a><br>React 页面、状态管理、聊天、上传和设置交互。</li>
+            <li><a href="../../libs/ktem/ktem/api/app.py">ktem/api/app.py</a><br>FastAPI 应用、Session Middleware、路由注册和后台任务生命周期。</li>
+            <li><a href="../../libs/ktem/ktem/api/services/chat.py">ktem/api/services/chat.py</a><br>问题分类、检索范围、模型选择、流式回答和引用持久化。</li>
+            <li><a href="../../libs/ktem/ktem/index/file/pipelines.py">ktem/index/file/pipelines.py</a><br>Reader 选择、切片、索引写入、向量和全文检索、RRF 与重排。</li>
+            <li><a href="../../libs/ktem/ktem/index/file/index.py">ktem/index/file/index.py</a><br>FileIndex 的 SQL 表、DocStore、VectorStore 与原件资源配置。</li>
+            <li><a href="../../libs/kotaemon/kotaemon/indices/vectorindex.py">kotaemon/indices/vectorindex.py</a><br>向量写入、全文/向量/混合检索和 Reciprocal Rank Fusion。</li>
+            <li><a href="../../libs/ktem/ktem/reasoning/simple.py">ktem/reasoning/simple.py</a><br>普通问答、证据组织、历史轮数、引用和复杂问题拆解。</li>
+            <li><a href="../../libs/ktem/ktem/reasoning/react.py">ktem/reasoning/react.py</a><br>ReAct 工具注册、Agent 配置和流式步骤显示。</li>
+            <li><a href="../../libs/ktem/ktem/reasoning/rewoo.py">ktem/reasoning/rewoo.py</a><br>ReWOO 计划、并行工具结果和求解阶段。</li>
+            <li><a href="../../libs/kotaemon/kotaemon/agents/tools/assistant_tools.py">kotaemon/agents/tools/assistant_tools.py</a><br>日期时间、计算、单位换算和规格查询工具。</li>
+            <li><a href="../../libs/ktem/ktem/api/services/document_review.py">ktem/api/services/document_review.py</a><br>临时报告提取、检索、单位比较与 PDF/DOCX 批注。</li>
+            <li><a href="../../flowsettings.py">flowsettings.py</a><br>Qwen、默认 SQLite、LanceDB、Chroma、模型池和索引类型配置。</li>
+            <li><a href="../../libs/ktem/ktem/db/base_models.py">ktem/db/base_models.py</a><br>用户、对话和偏好等关系模型。</li>
+            <li><a href="../../scripts/knowledge_data.py">scripts/knowledge_data.py</a><br>本地停机快照、校验和恢复。</li>
+            <li><a href="../../scripts/migrate_database.py">scripts/migrate_database.py</a><br>指定 SQLite 数据库的 Alembic 迁移及迁移前副本。</li>
+            <li><a href="../../.env.example">.env.example</a><br>Qwen、MinerU、运行端口、保留期和数据目录配置样例。</li>
+          </ul>
+          <p class="muted">本文以仓库中的实际代码、配置和脚本为准。模型名称、数据库地址、文件目录与可用解析器会随部署配置变化。目录里存在某个适配器，不代表当前运行实例已经配置或启用了该服务。</p>
+        </section>
+      </main>
+    </div>
+    <footer class="footer">康尚知识问答助手 · 项目技术说明 · 根据当前仓库代码整理</footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,25 @@
+:root {
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+  font-synthesis: none;
+  --ink: #222b24;
+  --muted: #606b62;
+  --canvas: #f8f7f3;
+  --paper: #fffdfa;
+  --surface: #f1f0e9;
+  --line: #dedfd6;
+  --brand: #6fba2c;
+  --brand-dark: #30563e;
+  --brand-soft: #e8eee4;
+  --rail: #202d26;
+  --rail-text: #e8eee6;
+  --rail-muted: #b3c1b5;
+  --rail-line: #435448;
+}
+* { box-sizing: border-box; }
+*:focus-visible { outline: 2px solid #4e8136; outline-offset: 2px; }
+.sidebar :focus-visible { outline-color: var(--brand); }
+body { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }

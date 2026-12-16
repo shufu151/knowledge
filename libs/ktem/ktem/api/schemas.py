@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Credentials(BaseModel):
@@ -16,6 +16,7 @@ class RegisterCredentials(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=50000)
+    review_id: str | None = Field(default=None, min_length=32, max_length=64)
     model: str | None = None
     reasoning: str | None = None
     language: str | None = Field(default=None, pattern="^(zh|en)$")
@@ -68,8 +69,6 @@ class RetrievalFilters(BaseModel):
     reranking_llm: str | None = None
     mmr: bool | None = None
     prioritize_table: bool | None = None
-    web_search: bool = False
-    web_urls: list[str] = Field(default_factory=list, max_length=5)
     answer_language: Literal["zh", "en"] | None = None
     citation: Literal["highlight", "inline", "off"] | None = None
     mindmap: bool | None = None
@@ -119,3 +118,33 @@ class EmailVerification(BaseModel):
 
 class AdminPasswordReset(BaseModel):
     password: str = Field(min_length=8, max_length=256)
+
+
+class MCPServerConfig(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_. -]+$")
+    transport: Literal["stdio", "sse"] = "stdio"
+    command: str = Field(default="", max_length=1000)
+    args: list[str] = Field(default_factory=list, max_length=100)
+    env: dict[str, str] = Field(default_factory=dict)
+    url: str = Field(default="", max_length=2000)
+    enabled_tools: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_config(self):
+        if self.transport == "stdio" and not self.command.strip():
+            raise ValueError("stdio MCP 服务必须填写启动命令。")
+        if self.transport == "sse" and not self.url.startswith(("http://", "https://")):
+            raise ValueError("SSE MCP 服务必须填写有效的 HTTP(S) 地址。")
+        if len(self.env) > 100:
+            raise ValueError("环境变量最多 100 项。")
+        return self
+
+
+class RetrievalEvaluationCase(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    expected_file_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+class RetrievalEvaluationRequest(BaseModel):
+    cases: list[RetrievalEvaluationCase] = Field(min_length=1, max_length=100)
+    top_k: int = Field(default=10, ge=1, le=50)

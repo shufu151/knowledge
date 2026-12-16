@@ -48,6 +48,25 @@ def test_add_and_retrieve(manager: MCPManager) -> None:
     assert entry["name"] == "server1"
 
 
+def test_sensitive_mcp_environment_values_are_encrypted_in_database(
+    manager: MCPManager, test_engine, monkeypatch
+) -> None:
+    from sqlalchemy import select
+
+    monkeypatch.setenv("KH_SECRET_ENCRYPTION_KEY", "mcp-unit-test-key")
+    manager.add("secure-server", {
+        "transport": "stdio",
+        "command": "python",
+        "env": {"SERVICE_TOKEN": "secret-value"},
+    })
+
+    with Session(test_engine) as session:
+        stored = session.execute(select(MCPTable).where(MCPTable.name == "secure-server")).scalar_one()
+    assert stored.config["env"]["SERVICE_TOKEN"].startswith("enc:v1:")
+    assert "secret-value" not in stored.config["env"]["SERVICE_TOKEN"]
+    assert manager.get("secure-server")["config"]["env"]["SERVICE_TOKEN"] == "secret-value"
+
+
 def test_add_multiple(manager: MCPManager) -> None:
     """Multiple servers can be added."""
     manager.add("s1", {"command": "cmd1"})

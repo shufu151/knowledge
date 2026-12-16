@@ -37,6 +37,7 @@ def _conversation_payload(conversation: Conversation) -> dict:
         "created_at": conversation.date_created.isoformat(),
         "updated_at": conversation.date_updated.isoformat(),
         "messages": data.get("messages", []),
+        "message_attachments": data.get("message_attachments", {}),
         "selected": data.get("selected", {}),
         "retrieval_messages": data.get("retrieval_messages", []),
         "plot_history": data.get("plot_history", []),

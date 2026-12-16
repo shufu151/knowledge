@@ -1,0 +1,7 @@
+.app-nav { height: 61px; flex: 0 0 61px; border-top: 1px solid var(--line); background: var(--paper); display: flex; justify-content: space-around; }
+.app-nav button { flex: 1; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; color: #68786f; }
+.app-nav button.active { color: var(--brand-dark); font-weight: 720; background: var(--brand-soft); box-shadow: inset 0 2px var(--brand-dark); }
+.app-nav button:hover:not(.active), .app-header button:hover { background: var(--surface); }
+.app-header button { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; }
+.app-header .mobile-panel-toggle { display: none; }
+.app-header .account-name { font-size: 13px; color: var(--muted); }
