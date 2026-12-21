@@ -13,3 +13,8 @@ README.md
 *.sh
 
 !/launch.sh
+
+frontend/node_modules/
+frontend/dist/
+.venv/
+.env

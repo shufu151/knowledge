@@ -17,7 +17,7 @@
 .operation-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .loading, .auth { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--paper); }
 .auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
-.auth-brand { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; background: var(--rail); color: var(--rail-text); border-top: 4px solid var(--brand); padding: clamp(24px, 7vw, 110px); }
+.auth-brand { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; background: #f0f4eb; color: var(--ink); border-top: 4px solid var(--brand); padding: clamp(24px, 7vw, 110px); }
 .auth-brand img { width: clamp(42px, 6vw, 90px); height: auto; }
 .auth h1 { margin: 20px 0 0; font-size: clamp(30px, 4.4vw, 72px); letter-spacing: -.04em; line-height: 1.18; font-weight: 660; }
 .auth form { align-self: center; justify-self: center; width: min(360px, calc(100% - 48px)); padding-block: 24px; display: flex; flex-direction: column; gap: 14px; }

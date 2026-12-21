@@ -60,7 +60,7 @@ flowchart LR
 | `flowsettings.py` | TheFlow 组件配置、模型池和存储组件装配 |
 | `scripts/` | 本地导入、数据库迁移、数据备份校验及并发基线脚本 |
 
-项目提供两个运行入口，以适应不同使用场景：`api_app.py` 启动 React 与 FastAPI 组成的应用，`app.py` 启动 Gradio 界面。它们共享 Python 组件和配置，端口及数据目录应按实际部署分别设置。
+项目使用 React 前端与 FastAPI 后端。`api_app.py` 是服务入口，`ktem.application.Application` 初始化索引、推理组件与默认设置，本地导入脚本也使用这一后端初始化流程。
 
 ## 知识库处理流程
 
@@ -121,13 +121,7 @@ $env:KH_API_PORT = '8000'
 
 启动后访问终端输出的本机地址，默认是 `http://127.0.0.1:8000`。如需在局域网访问，请使用终端显示的局域网地址，并确认防火墙开放对应端口。
 
-如需使用 Gradio 界面，可在另一个终端运行：
-
-```powershell
-.\.venv\Scripts\python.exe -Xutf8 app.py
-```
-
-默认情况下，React 与 FastAPI 数据位于 `ktem_app_data/react`，Gradio 应用数据由 `flowsettings.py` 配置。请在投入使用前核对数据目录、模型配置和账号权限。
+数据目录由 `KH_API_APP_DATA_PATH` 配置，未设置时默认为 `ktem_app_data/react`。
 
 ## 模型和环境变量
 
@@ -139,7 +133,7 @@ $env:KH_API_PORT = '8000'
 | `QWEN_EMBEDDING_MODEL` | 文档向量化模型标识 |
 | `KH_API_HOST` / `KH_API_PORT` | FastAPI 监听地址和端口 |
 | `KH_API_APP_DATA_PATH` | React 与 FastAPI 应用数据目录 |
-| `KH_DATABASE_URL` | 可选关系数据库连接地址 |
+| `KH_DATABASE_URL` | 关系数据库连接地址，多用户部署配置 PostgreSQL |
 | `KH_FILESTORAGE_PATH` | 可选原始文件存储位置 |
 | `KH_DOCSTORE_PATH` | 可选文本节点存储位置 |
 | `KH_VECTORSTORE_PATH` | 可选向量存储位置 |
@@ -154,7 +148,7 @@ React 与 FastAPI 的默认数据根目录是 `ktem_app_data/react`。用户和�
 
 文档分为私有和公开两种权限。私有文档只允许所有者访问，公开文档可供其他已登录用户检索。聊天中的临时报告不写入知识库。上传文件、账户和检索接口应通过当前登录用户的权限进行访问控制。
 
-单机部署可使用默认 SQLite 配置。切换 PostgreSQL、独立文件存储或独立向量服务时，应同时落实对应服务的访问控制、备份和恢复流程。备份脚本说明见 [`docs/operations/backup-and-migrations.md`](docs/operations/backup-and-migrations.md)。
+本地试用可使用默认 SQLite。面向多名员工长期使用时，关系数据库应配置 PostgreSQL。PostgreSQL 负责用户、会话和文档元数据，原始文件、DocStore 与 VectorStore 仍分别存储。将既有 SQLite 关系数据迁入 PostgreSQL 的步骤见[数据库切换指南](docs/operations/sqlite-to-postgresql.md)。所有这些组件都应共同纳入访问控制、备份和恢复流程，详见[数据备份与数据库迁移](docs/operations/backup-and-migrations.md)。
 
 ## 开发与维护
 

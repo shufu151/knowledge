@@ -1,21 +1,21 @@
-:root {
+﻿:root {
   font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   color: var(--ink);
   background: var(--canvas);
   font-synthesis: none;
-  --ink: #222b24;
-  --muted: #606b62;
-  --canvas: #f8f7f3;
-  --paper: #fffdfa;
-  --surface: #f1f0e9;
+  --ink: #273329;
+  --muted: #68736a;
+  --canvas: #fbfaf7;
+  --paper: #ffffff;
+  --surface: #f4f5ef;
   --line: #dedfd6;
   --brand: #6fba2c;
-  --brand-dark: #30563e;
-  --brand-soft: #e8eee4;
-  --rail: #202d26;
-  --rail-text: #e8eee6;
-  --rail-muted: #b3c1b5;
-  --rail-line: #435448;
+  --brand-dark: #426d37;
+  --brand-soft: #edf3e8;
+  --rail: #eef3e9;
+  --rail-text: #2e3c31;
+  --rail-muted: #738071;
+  --rail-line: #d8e1d4;
 }
 * { box-sizing: border-box; }
 *:focus-visible { outline: 2px solid #4e8136; outline-offset: 2px; }

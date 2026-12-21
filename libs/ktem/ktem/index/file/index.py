@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any, Optional, Type
+from typing import Any, Type
 
 from ktem.components import filestorage_path, get_docstore, get_vectorstore
 from ktem.db.engine import engine
@@ -40,10 +40,6 @@ class FileIndex(BaseIndex):
 
         self._indexing_pipeline_cls: Type[BaseFileIndexIndexing]
         self._retriever_pipeline_cls: list[Type[BaseFileIndexRetriever]]
-        self._selector_ui_cls: Type
-        self._selector_ui: Any = None
-        self._index_ui_cls: Type
-        self._index_ui: Any = None
 
         self._default_settings: dict[str, dict] = {}
         self._setting_mappings: dict[str, dict] = {}
@@ -235,75 +231,7 @@ class FileIndex(BaseIndex):
 
         self._retriever_pipeline_cls = [DocumentRetrievalPipeline]
 
-    def _setup_file_selector_ui_cls(self):
-        """Retrieve the file selector UI for the file index
 
-        There can be multiple retriever classes.
-
-        The retriever classes will is retrieved from the following order. Stop at the
-        first order found:
-            - `FILE_INDEX_SELECTOR_UI` in self.config
-            - `FILE_INDEX_{id}_SELECTOR_UI` in the flowsettings
-            - `FILE_INDEX_SELECTOR_UI` in the flowsettings
-            - The default .ui.FileSelector
-        """
-        if "FILE_INDEX_SELECTOR_UI" in self.config:
-            self._selector_ui_cls = import_dotted_string(
-                self.config["FILE_INDEX_SELECTOR_UI"], safe=False
-            )
-            return
-
-        if hasattr(flowsettings, f"FILE_INDEX_{self.id}_SELECTOR_UI"):
-            self._selector_ui_cls = import_dotted_string(
-                getattr(flowsettings, f"FILE_INDEX_{self.id}_SELECTOR_UI"),
-                safe=False,
-            )
-            return
-
-        if hasattr(flowsettings, "FILE_INDEX_SELECTOR_UI"):
-            self._selector_ui_cls = import_dotted_string(
-                getattr(flowsettings, "FILE_INDEX_SELECTOR_UI"), safe=False
-            )
-            return
-
-        from .ui import FileSelector
-
-        self._selector_ui_cls = FileSelector
-
-    def _setup_file_index_ui_cls(self):
-        """Retrieve the Index UI class
-
-        There can be multiple retriever classes.
-
-        The retriever classes will is retrieved from the following order. Stop at the
-        first order found:
-            - `FILE_INDEX_UI` in self.config
-            - `FILE_INDEX_{id}_UI` in the flowsettings
-            - `FILE_INDEX_UI` in the flowsettings
-            - The default .ui.FileIndexPage
-        """
-        if "FILE_INDEX_UI" in self.config:
-            self._index_ui_cls = import_dotted_string(
-                self.config["FILE_INDEX_UI"], safe=False
-            )
-            return
-
-        if hasattr(flowsettings, f"FILE_INDEX_{self.id}_UI"):
-            self._index_ui_cls = import_dotted_string(
-                getattr(flowsettings, f"FILE_INDEX_{self.id}_UI"),
-                safe=False,
-            )
-            return
-
-        if hasattr(flowsettings, "FILE_INDEX_UI"):
-            self._index_ui_cls = import_dotted_string(
-                getattr(flowsettings, "FILE_INDEX_UI"), safe=False
-            )
-            return
-
-        from .ui import FileIndexPage
-
-        self._index_ui_cls = FileIndexPage
 
     def on_create(self):
         """Create the index for the first time
@@ -348,18 +276,6 @@ class FileIndex(BaseIndex):
         self._setup_resources()
         self._setup_indexing_cls()
         self._setup_retriever_cls()
-        self._setup_file_index_ui_cls()
-        self._setup_file_selector_ui_cls()
-
-    def get_selector_component_ui(self):
-        if self._selector_ui is None:
-            self._selector_ui = self._selector_ui_cls(self._app, self)
-        return self._selector_ui
-
-    def get_index_page_ui(self):
-        if self._index_ui is None:
-            self._index_ui = self._index_ui_cls(self._app, self)
-        return self._index_ui
 
     def get_user_settings(self):
         if self._default_settings:
@@ -455,6 +371,19 @@ class FileIndex(BaseIndex):
 
         return obj
 
+    @staticmethod
+    def selected_file_ids(selected):
+        """Read file IDs from the API's permission-filtered selection."""
+        if selected is None:
+            return []
+        if isinstance(selected, dict):
+            selected = selected.get("file_ids", [])
+        if not isinstance(selected, (list, tuple)) or any(
+            not isinstance(file_id, str) for file_id in selected
+        ):
+            raise ValueError("File selection must contain a list of file IDs.")
+        return list(selected)
+
     def get_retriever_pipelines(
         self, settings: dict, user_id: int, selected: Any = None
     ) -> list["BaseFileIndexRetriever"]:
@@ -465,11 +394,7 @@ class FileIndex(BaseIndex):
             if key.startswith(prefix):
                 stripped_settings[key[len(prefix) :]] = value
 
-        # transform selected id
-        if isinstance(selected, dict) and "file_ids" in selected:
-            selected_ids = selected["file_ids"]
-        else:
-            selected_ids: Optional[list[str]] = self._selector_ui.get_selected_ids(selected)
+        selected_ids = self.selected_file_ids(selected)
 
         retrievers = []
         for cls in self._retriever_pipeline_cls:

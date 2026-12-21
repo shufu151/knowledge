@@ -3,8 +3,6 @@ import logging
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
-    from ktem.app import BasePage
-
     from kotaemon.base import BaseComponent
 
 
@@ -31,7 +29,7 @@ class BaseIndex(abc.ABC):
     This class defines the interface for the index. It concerns with:
         - Setting up the necessary software infrastructure for the index to work
         (e.g. database table, vector store collection, etc.).
-        - Providing the UI for user interaction with the index, including settings.
+        - Providing indexing and retrieval settings.
 
     Methods:
 
@@ -40,10 +38,6 @@ class BaseIndex(abc.ABC):
         on_create: called only once, when the user creates the index.
         on_delete: called only once, when the user deletes the index.
         on_start: called when the index starts.
-        get_selector_component_ui: return the UI component to select the entities in
-            the Chat page. Called in the ChatUI page.
-        get_index_page_ui: return the index page UI to manage the entities. Called in
-            the main application UI page.
         get_user_settings: return default user settings. Called only when the app starts
         get_admin_settings: return the admin settings. Called only when the user
             creates the index (for the admin to customize it). The output will be
@@ -74,13 +68,7 @@ class BaseIndex(abc.ABC):
             config (dict): the config of the index
         """
 
-    def get_selector_component_ui(self) -> Optional["BasePage"]:
-        """The UI component to select the entities in the Chat page"""
-        return None
 
-    def get_index_page_ui(self) -> Optional["BasePage"]:
-        """The index page UI to manage the entities"""
-        return None
 
     @classmethod
     def get_user_settings(cls) -> dict:

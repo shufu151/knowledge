@@ -1,0 +1,8 @@
+﻿.main { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.workspace { flex: 1; min-height: 0; display: flex; }
+.conversation { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.column-resizer { width: 7px; flex: 0 0 7px; position: relative; z-index: 2; cursor: col-resize; touch-action: none; background: transparent; }
+.column-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: var(--line); transition: background .15s, width .15s; }
+.column-resizer:hover::after, .shell.is-resizing .column-resizer::after { left: 2px; width: 3px; background: var(--brand); }
+.shell.is-resizing, .shell.is-resizing * { cursor: col-resize !important; user-select: none !important; }
+.mobile-panel-toggle, .mobile-panel-close, .mobile-panel-backdrop { display: none; }

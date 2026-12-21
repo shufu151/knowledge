@@ -1,3 +1,10 @@
+FROM node:22-slim AS frontend-build
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 # Lite version
 FROM python:3.11-slim AS lite
 
@@ -29,17 +36,12 @@ ENV TARGETARCH=${TARGETARCH}
 # Create working directory
 WORKDIR /app
 
-# Download pdfjs
-COPY scripts/download_pdfjs.sh /app/scripts/download_pdfjs.sh
-RUN chmod +x /app/scripts/download_pdfjs.sh
-ENV PDFJS_PREBUILT_DIR="/app/libs/ktem/ktem/assets/prebuilt/pdfjs-dist"
-RUN bash scripts/download_pdfjs.sh $PDFJS_PREBUILT_DIR
-
 # Install uv dependencies
 RUN pip install --no-cache-dir "uv"
 
 # Copy contents
 COPY . /app
+COPY --from=frontend-build /frontend/dist /app/frontend/dist
 COPY launch.sh /app/launch.sh
 COPY .env.example /app/.env
 

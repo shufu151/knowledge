@@ -82,9 +82,9 @@ def main():
     )
     from ktem.db.engine import engine
     from ktem.db.models import User
-    from ktem.main import App
+    from ktem.application import Application
     from sqlalchemy import select
-    app = App()
+    app = Application()
     index = primary_file_index(app) if args.index is None else file_index(app, args.index)
     if index is None:
         raise RuntimeError("新版服务尚未配置文件知识库。")

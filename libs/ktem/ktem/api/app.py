@@ -34,14 +34,14 @@ def _session_secret() -> str:
 @asynccontextmanager
 async def lifespan(api: FastAPI):
     global application, _retention_task, _review_cleanup_task, _durable_worker_task
-    from ktem.main import App
+    from ktem.application import Application
     from .services.retention import retention_worker
 
     from . import task_store
 
     task_store.recover_interrupted()
     task_store.resume_interrupted_uploads()
-    application = App()
+    application = Application()
     api.state.ktem_application = application
     _retention_task = asyncio.create_task(retention_worker(get_application))
     _review_cleanup_task = asyncio.create_task(_review_cleanup_worker())
